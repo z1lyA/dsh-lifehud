@@ -437,7 +437,7 @@ export {
   countdownCancel, disposeCountdown, setCountdownNotifier, shiftCountdownForTest,
   tickCountdownForTest, resetCountdownForTest, COUNTDOWN_MAX_MS,
 } from './lib/countdown.js';
-export { buildHud, readWeather, clearWeatherCache, weatherStatus } from './lib/hud.js';
+export { buildHud, readWeather, clearWeatherCache, weatherStatus, readSessions } from './lib/hud.js';
 export { createWeatherSource, WEATHER_TTL_MS, WEATHER_TIMEOUT_MS, WEATHER_FAIL_COOLDOWN_MS, WEATHER_RETRY_MS } from './lib/weather.js';
 export {
   parseVersion, compareVersion, summarizeUpdate, readUpdate, UPDATE_REASON_CODES,

@@ -216,7 +216,7 @@ function existingSessionIds(dshHome) {
  * @param {string} projDir @param {number} limit @param {string} dshHome
  * @returns {object[]} sessions
  */
-function readSessions(projDir, limit, dshHome) {
+export function readSessions(projDir, limit, dshHome) {
   let files = [];
   try {
     files = readdirSync(projDir).filter((name) => name.endsWith('.json'));
@@ -235,6 +235,11 @@ function readSessions(projDir, limit, dshHome) {
       continue;
     }
     const rows = record?.record?.rows ?? {};
+    // 子会话（子代理会话）不是用户眼里的「最近会话」，不纳入卡片。
+    // 判据是数据自己的标记：子会话的 rows.subagent.val.identity 有值，根会话是空的
+    // （2026-11-30 实测 94/94 子会话有、50/50 根会话没有，零例外）。
+    // 交叉校验：子会话的日志目录是裸 uuid，根会话是 session-<uuid>，见 spike/probe-sessions.mjs。
+    if (rows.subagent?.val?.identity) continue;
     const title = rows.title?.val;
     const meta = rows.sessionListMetadata?.val;
     if (!title || typeof title !== 'string') continue;
