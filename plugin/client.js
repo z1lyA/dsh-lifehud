@@ -2333,7 +2333,29 @@ if (!window.__lifehudClientRegistered) {
           const { detail, open, close } = useDetailLayer();
           // Host 读不到 localStorage：挂载时把记账相关设置推过去一次，
           // 否则「填好路径 → 刷新页面」之后 Host 仍然以为没配（卡片一直降级）。
-          React.useEffect(() => { void syncHostSettings(readSettings(), { omitEmptyPath: true }); }, []);
+          // 反向也补一次：Host 上已经配好、而浏览器这边空着（换机器 / 清了 localStorage），
+          // 就把 Host 的值拉回来填进设置——不然后面随便改个开关都会把空路径推回去，卡片又降级。
+          React.useEffect(() => {
+            let alive = true;
+            fetch(SETTINGS_URL, { headers: { accept: 'application/json' } })
+              .then((res) => (res.ok ? res.json() : null))
+              .then((payload) => {
+                const host = payload?.settings ?? null;
+                if (!alive || !host) return;
+                setSettings((current) => {
+                  const next = { ...current };
+                  let changed = false;
+                  if (!next.booksDbPath && host.booksDbPath) { next.booksDbPath = String(host.booksDbPath); changed = true; }
+                  if (!next.booksLedgerId && host.booksLedgerId) { next.booksLedgerId = String(host.booksLedgerId); changed = true; }
+                  if (!changed) return current;
+                  writeSettings(next);
+                  return next;
+                });
+              })
+              .catch(() => {});
+            void syncHostSettings(readSettings(), { omitEmptyPath: true });
+            return () => { alive = false; };
+          }, []);
           const [locateError, setLocateError] = React.useState(null);
           const [toast, setToastText] = React.useState(null);
           const toastTimer = React.useRef(null);

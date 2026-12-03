@@ -97,7 +97,7 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
 1. **零依赖**。不要 `pnpm add`：这个插件靠 Node 内置模块 + 原生 fetch 跑。
 2. **所有路由必须自己鉴权**。DSH **不会**给插件路由加会话保护——页面 `/` 返回 401，但 `/lifehud/api/*` 是裸的。现有做法：`isLocalPeer(req)` 只放行 `127.0.0.1 / ::1 / ::ffff:127.0.0.1`。新增路由必须照抄。
 3. **外部数据源默认只读，唯一例外是 NowTree 收件箱录入（v1.1.8）**。NowTree 的库只在你点任务卡「+」时**追加一行**（`lib/inbox.js`，只 INSERT，不 UPDATE/DELETE）；AW 的库只在首次迁移时读一次文件；DSH 会话永远只读；**蜂记账的库只读**（连 `-wal`/`-shm` 一起读，绝不写）。LifeHud 自己的可写状态只放在 `dataDir`（默认 `~/.dsh/lifehud`）：设置、倒计时状态 `countdown.json`、天气兜底 `weather-cache.json`、体重镜像库、专注采集库 `capture.db`。
-   **设置分两处**（v1.2）：界面设置在浏览器 localStorage（`lifehud.settings.v1`）；`lifehud-settings.json` 存 Host 需要的那几项（`latitude/longitude/locationName/appAliases` + `booksDbPath/booksLedgerId/booksOn/tasksOn`）。记账那几项由页面在挂载时与变更时 `POST /settings` 镜像过去——Host 读不到 localStorage。
+   **设置分两处**（v1.2）：界面设置在浏览器 localStorage（`lifehud.settings.v1`）；`lifehud-settings.json` 存 Host 需要的那几项（`latitude/longitude/locationName/appAliases` + `booksDbPath/booksLedgerId/booksOn/tasksOn`）。记账那几项由页面在挂载时与变更时 `POST /settings` 镜像过去——Host 读不到 localStorage；挂载时还会 `GET /settings` 把 Host 上已有的记账路径**拉回来补齐**（换机器 / 清了 localStorage 时不至于一改开关就把空路径推回去）。
 4. **界面文案中文**（"LifeHud" 这个品牌名除外，保持英文）。
 5. **主题适配**：只用 `currentColor` 和 `rgba(128,128,128,α)`，不写死颜色，深/浅主题都要看一眼。
 6. **改 Host 就重新装一次**（remove → install），**改 Client 就刷新页面**。
