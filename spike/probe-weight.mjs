@@ -859,7 +859,7 @@ try {
     assert(ctype.startsWith('application/json'), `content-type 是 ${ctype}（前端 res.json() 依赖它）`);
     eq(String(res.headers.get('cache-control') ?? ''), 'no-store', 'cache-control（force 刷新必须绕开浏览器缓存）');
     liveBody = await res.json();
-    const allowed = new Set(['ok', 'stale', 'reason', 'lastSyncAt', 'points', 'average', 'archived', 'error']);
+    const allowed = new Set(['ok', 'stale', 'reason', 'lastSyncAt', 'points', 'average', 'archived', 'error', 'samples', 'hasBodyComp']);
     const extra = Object.keys(liveBody).filter((k) => !allowed.has(k));
     eq(extra.join(','), '', '契约外的多余字段');
     eq(typeof liveBody.ok, 'boolean', 'typeof ok');
