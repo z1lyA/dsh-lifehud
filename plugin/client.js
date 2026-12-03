@@ -150,15 +150,19 @@ if (!window.__lifehudClientRegistered) {
        * 所以改动时把它们镜像到 Host 的 lifehud-settings.json。
        * 其余纯前端设置（背景、小时数…）仍只留 localStorage。
        * 带去重：输入框每敲一个字都会走 onChange，不能每次都写一次文件。
+       * `omitEmptyPath`：**首次挂载**时不把「空的库路径」推过去——localStorage 里没有这个键时，
+       * 推一个空串会把 Host 上已经配好的路径抹掉（用户会看到「明明配过，刷新后又读不到」）。
+       * 用户主动清空输入框是另一回事（走 onChange，照常推空串）。
        */
       let lastHostSettings = '';
-      function syncHostSettings(value) {
+      function syncHostSettings(value, options = {}) {
         const patch = {
           booksDbPath: String(value.booksDbPath ?? ''),
           booksLedgerId: String(value.booksLedgerId ?? ''),
           booksOn: value.booksOn !== false,
           tasksOn: value.tasksOn !== false,
         };
+        if (options.omitEmptyPath && !patch.booksDbPath) delete patch.booksDbPath;
         const signature = JSON.stringify(patch);
         if (signature === lastHostSettings) return Promise.resolve(null);
         lastHostSettings = signature;
@@ -2329,7 +2333,7 @@ if (!window.__lifehudClientRegistered) {
           const { detail, open, close } = useDetailLayer();
           // Host 读不到 localStorage：挂载时把记账相关设置推过去一次，
           // 否则「填好路径 → 刷新页面」之后 Host 仍然以为没配（卡片一直降级）。
-          React.useEffect(() => { void syncHostSettings(readSettings()); }, []);
+          React.useEffect(() => { void syncHostSettings(readSettings(), { omitEmptyPath: true }); }, []);
           const [locateError, setLocateError] = React.useState(null);
           const [toast, setToastText] = React.useState(null);
           const toastTimer = React.useRef(null);
