@@ -445,3 +445,41 @@ AFK 区间不精确切分到事件内部，按占比摊到整段——**热力�
 
 
 
+
+
+## v1.2：卡片墙 + 详情层 + 设置重做 + 记账卡（2026-12-03）
+
+按 `notes/plan/v1.2.md` 的 Step 0–9 做完整版。要点与实测结论：
+
+1. **布局换成 Grid 卡片墙**（`.lh-wall-box` 当容器查询的锚，`.lh-wall` 是 4 列 grid + `dense`）。
+   断点按**墙宽**：≥1050 → 5 列、≤700 → 3、≤540 → 2、≤420 → 1。滚动落在墙上（`S.page` 仍是 `overflow:hidden`）。
+2. **踩到一个真坑（写进 AGENTS §7）**：卡片内部用 `block` + `min-height:100%` 时，
+   `max-content` 会把"换行后的内容"低估（含 `flex-wrap` 的天气条最明显），行高不够 → 卡片从底下裁掉内容。
+   结论：`.lh-cell` 走 flex 纵向流，地板高度由 `Cell` 的 `span` 给（1x1 = 300 / 2x1 = 320 / 1x2 也按 300）。
+3. **设计稿**在 `notes/design/wall/`（不进 git）：`wall.html` / `detail-focus.html` / `detail-weight.html` / `detail-books.html`。
+   `check_design` 两组尺寸（1000/940/700/540 + 单列）跑下来，严重项从 100 条降到 0；剩下的只有
+   「11px 微字号」与「字号档位多」两条——那是既定设计变量（10.5/11 用于徽标与逐小时标签），不改。
+4. **详情层**：`measureOrigin` 用夹过 `maxHeight` 的目标盒算起点（否则高屏上浮层会"从上面飞下来"）；
+   墙加 `inert`（`pointer-events:none` 挡不住 Tab 键）；浮层挂在墙外面（`filter` 会创建包含块）。
+5. **专注详情**：新模块 `lib/focus-detail.js`，桶名是 `currentwindow` / `afkstatus`；
+   口径是**本地日历日**（与卡片的滚动 24h 有意不同）；`afkSec` = 窗口事件里"人在但离开"的那部分，
+   **不要**拿全天 AFK 区间求和（夜里锁屏会算出「AFK 70%」这种自相矛盾的数）。
+   跨小时/跨天的长事件按边界切开，否则节律条会骗人。
+6. **体重详情**：`readWeightLocalOnly()` 只读本地库（不打云、不写库）；`openWeightDb` 加 `PRAGMA table_info` 列保护
+   （老库没有 `raw_json` 就 `ALTER` 补上）；只读出口自己再判一次列，缺列就退回"不带 raw_json"的 SELECT。
+7. **记账卡**：`lib/books.js` 只读蜂记账的 SQLite（原地 `readOnly`，打不开才拷 `db + -wal + -shm` 到 tmp 重试一次）。
+   实测本机库：`happened_at` 是 `YYYY-MM-DD HH:MM:SS`（**空格**不是 T，所以 SQL 一律 `substr(...,1,10)` 比较）；
+   `amount` 是元；两个账本（微信 / 银行卡），主账本默认取第一个 owner。
+   `createBooksSource()` 做 TTL 5 分钟 + 失败冷却 2 分钟 + 单飞；同步 SQLite 读无法被 `Promise.race` 抢占，
+   所以没做 1.5s 超时，改在 `booksDiag.lastMs` 暴露耗时。
+8. **设置重做**：四组（外观 / 卡片 / 数据源 / 版本与更新）；可选卡只剩体重 / 任务 / 记账；专注开关删除。
+   记账路径与主账本必须让 Host 知道（它读不到 localStorage）→ 页面挂载时与变更时 `POST /settings` 镜像过去；
+   `POST /settings` 也顺手修了「任何设置保存都清天气缓存」的问题（现在只在位置变了时清）。
+
+**验证**：`probe-hud` 61/61、`probe-focus` 48/50（A18/A19 是既有的 AW 迁移对账，依赖"本机 AW 已停"）、
+`probe-countdown` 31/31、`probe-inbox` 35/35、`probe-books` 22/22（全在 tmp 建 fixture）。
+`probe-weight` **未跑**：它会写真库并真打小米云，需要用户在场；新增路径已用等价的本地只读用例覆盖
+（7/30/90 天、`hasBodyComp`、老库缺列）。
+
+**没做**：没在浏览器里点过（DSH 的 GUI 需要会话令牌，自动化进不去）；浮层动画、`inert` 挡 Tab、
+深浅主题的实际观感都要用户在页面上验一遍。`notes/design/` 的设计稿留作对照。

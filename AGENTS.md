@@ -1,7 +1,7 @@
 # AGENTS.md — dsh-lifehud 协作手册
 
 > 给接手的 AI：读这一份就能继续开发。**只写长期稳定的事实**，版本细节写 `spike/RESULT.md`。
-> 最后更新：2026-11-20 ｜ 插件版本：1.1.10
+> 最后更新：2026-12-03 ｜ 插件版本：1.2.0
 
 ---
 
@@ -12,8 +12,9 @@
 | 改 Host（`plugin/index.js`） | 改完 **`plugin_manager` remove_bundle → install_bundle**（不重载等于没改），再 `curl` 一下路由验证 |
 | 改 Client（`plugin/client.js`） | 改完 `node --check plugin/client.js`，然后**刷新页面**（Ctrl+R），不用重装 |
 | 改采集器（`plugin/collector.ps1`） | 它是 Host spawn 的长驻 PowerShell 子进程；改完同样 remove → install（Host 会重启它），再 `node spike/probe-capture.mjs` |
-| 验证 Host 逻辑（不碰浏览器） | `node spike/probe-hud.mjs`（聚合卡，确定性 60 项）／`node spike/probe-hud.mjs --real`（真实采集库）／`node spike/probe-capture.mjs`（采集器 50 项）／`node spike/probe-countdown.mjs`（倒计时状态机 31 项）／`node spike/probe-weight.mjs [http://127.0.0.1:<DSH 端口>]`（体重链路 53 项）／`node spike/probe-inbox.mjs [http://127.0.0.1:<DSH 端口>]`（收件箱写入 38 项）／`node spike/probe-update.mjs [http://127.0.0.1:<DSH 端口>] [--live]`（检查更新，离线可跑） |
-| 小米云会话过期了 | `node notes/tools/mi-login.mjs`：扫码/链接确认重登，自动写回 `mi-session.json`（**本地脚本，未随仓库发布**）。备份依赖：`mi-login-qr.png`。细节见 `docs/小米云取数.md` §4 |
+| 验证 Host 逻辑（不碰浏览器） | `node spike/probe-hud.mjs`（聚合卡，确定性 61 项）／`node spike/probe-hud.mjs --real`（真实采集库）／`node spike/probe-capture.mjs`（采集器 50 项）／`node spike/probe-countdown.mjs`（倒计时状态机 31 项）／`node spike/probe-weight.mjs [http://127.0.0.1:<DSH 端口>]`（体重链路 53 项）／`node spike/probe-inbox.mjs [http://127.0.0.1:<DSH 端口>]`（收件箱写入 38 项）／`node spike/probe-books.mjs`（记账卡，22 项，只在 tmp 建 fixture 库）／`node spike/probe-update.mjs [http://127.0.0.1:<DSH 端口>] [--live]`（检查更新，离线可跑） |
+| 验证 **Client** 逻辑（不打开浏览器） | `node spike/probe-client.mjs`（15 项：用迷你 React 真渲染卡片墙 / 三个详情层 / 设置弹窗，抓「引用不到 / 字段读错 / 组件崩」；`node --check` 抓不到这些） |
+| 小米云会话过期了 | 开始菜单「小米体重登录」→ `notes/tools/mi-login.cmd` → `notes/tools/mi-login.mjs`：脚本自己把二维码存盘并用系统「照片」打开，手机扫码确认后写回 `mi-session.json`，再顺手 `force` 刷一次体重卡（**本地工具，未随仓库发布**）。细节见 `docs/小米云取数.md` §4 |
 | 提交前自查隐私 | `node spike/prepublish-check.mjs`（扫绝对路径 / 邮箱 / 设备号 / 凭据） |
 | 认识体重卡那条链路 | `docs/小米云取数.md`，代码入口 `readWeight()` |
 | 认识专注卡那条链路 | 本文件 §7「专注卡怎么工作」+ `plugin/collector.ps1`，代码入口 `startCollector()` / `readOwnActivity()` |
@@ -88,18 +89,21 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
 | 专注 / 热力 | **自采集**：`plugin/collector.ps1` → `<dataDir>/capture.db` | Host spawn 长驻 PowerShell 子进程，stdout 每 2 秒一行 JSON；Host 合并成带 `duration` 的事件写库（窗口 / AFK / 空闲强度三条流）；页面只读库 | 零安装（PowerShell 5.1 + C# P/Invoke）；`storeTitles:false` 只存应用名；**AFK 区间必须从窗口事件里扣掉**，否则 explorer.exe 会占几百分钟；采集器只能由 Host 启停（见 §6 孤儿进程）；`idle_seconds` 只存**离散档位**（`0-10/10-60/60-180/180+`），别存原始秒数 |
 | ActivityWatch（历史） | `%LOCALAPPDATA%\activitywatch\activitywatch\aw-server\peewee-sqlite.v2.db` | 只在 **首次迁移** 时读一次文件（先复制含 -wal/-shm 的副本到 tmpdir 再只读打开），把全部 bucket + `events.data` 原始 JSON + `settings.json` 的 `classes` 搬进 `capture.db` | **`eventmodel.bucket_id` 指向 `bucketmodel.key`（INTEGER），不是 `bucketmodel.id`（TEXT）**——用 id 文本查会静默返回 0 行；迁移幂等（`meta.history_imported`）；运行期**零 AW 依赖** |
 | 体重 | 小米云 `https://api.io.mi.com/app/user/get_user_device_data` | POST，`type=weight` / `key=bodyInfo` / `group=raw`，**时间单位是秒**；RC4 签名 + 会话文件 | 会话默认读 `<dataDir>/mi-session.json`（**不进 git**）；设备号**自动发现**（`/home/device_list` 里 model 带 `scales` 的那台），不写死；`weightId` 必须按 TEXT 存；Host 每 10 分钟自动同步，`?force=1` 跳过 TTL；**会话过期长什么样见 §6 与 `docs/小米云取数.md` §4**（不止 401，还有 426） |
+| 蜂记账（v1.2） | `<beecount>/data/beecount.db`（SQLite，路径是**设置项**，代码里没有默认值） | `lib/books.js` **只读**打开：优先原地 `readOnly`（WAL 允许并发读），打不开才把 `db + -wal + -shm` 三件套拷到 tmpdir 再读（只重试一次）。**不发任何网络请求** | 表 `read_tx_projection` / `ledgers` / `ledger_members`；`amount` 是**元**（float，别 ÷100）；统计排除 `exclude_from_stats = 1`，`tx_type='transfer'` 不算收支；`happened_at` 是 `YYYY-MM-DD HH:MM:SS`（**空格**不是 T，比较一律 `substr(…,1,10)`）；「本月」跟随 `ledgers.month_start_day`（1–28）；镜像是 `latest`，读前 `PRAGMA table_info` 校验列，缺列降级 `reason:'schema'` 不抛错 |
 | 检查更新（v1.1.2） | GitHub REST：`/repos/<owner>/<repo>/releases/latest`，404 时回退 `/tags?per_page=30` | 只在页面手动点「检查更新」时请求；`user-agent: dsh-lifehud/<版本>`，不带任何凭据 | 取 tags 里**最大**的语义版本，不取第一个；**没有 TTL 缓存**（手动点就该真打一次），只保留最近一次成功结果用于失败降级；并发连点由单飞合并；失败返回 `stale` 快照，从不抛给页面 |
 
 ## 5. 约定（照做）
 
 1. **零依赖**。不要 `pnpm add`：这个插件靠 Node 内置模块 + 原生 fetch 跑。
 2. **所有路由必须自己鉴权**。DSH **不会**给插件路由加会话保护——页面 `/` 返回 401，但 `/lifehud/api/*` 是裸的。现有做法：`isLocalPeer(req)` 只放行 `127.0.0.1 / ::1 / ::ffff:127.0.0.1`。新增路由必须照抄。
-3. **外部数据源默认只读，唯一例外是 NowTree 收件箱录入（v1.1.8）**。NowTree 的库只在你点任务卡「+」时**追加一行**（`lib/inbox.js`，只 INSERT，不 UPDATE/DELETE）；AW 的库只在首次迁移时读一次文件；DSH 会话永远只读。LifeHud 自己的可写状态只放在 `dataDir`（默认 `~/.dsh/lifehud`）：设置、倒计时状态 `countdown.json`、天气兜底 `weather-cache.json`、体重镜像库、专注采集库 `capture.db`。
+3. **外部数据源默认只读，唯一例外是 NowTree 收件箱录入（v1.1.8）**。NowTree 的库只在你点任务卡「+」时**追加一行**（`lib/inbox.js`，只 INSERT，不 UPDATE/DELETE）；AW 的库只在首次迁移时读一次文件；DSH 会话永远只读；**蜂记账的库只读**（连 `-wal`/`-shm` 一起读，绝不写）。LifeHud 自己的可写状态只放在 `dataDir`（默认 `~/.dsh/lifehud`）：设置、倒计时状态 `countdown.json`、天气兜底 `weather-cache.json`、体重镜像库、专注采集库 `capture.db`。
+   **设置分两处**（v1.2）：界面设置在浏览器 localStorage（`lifehud.settings.v1`）；`lifehud-settings.json` 存 Host 需要的那几项（`latitude/longitude/locationName/appAliases` + `booksDbPath/booksLedgerId/booksOn/tasksOn`）。记账那几项由页面在挂载时与变更时 `POST /settings` 镜像过去——Host 读不到 localStorage。
 4. **界面文案中文**（"LifeHud" 这个品牌名除外，保持英文）。
 5. **主题适配**：只用 `currentColor` 和 `rgba(128,128,128,α)`，不写死颜色，深/浅主题都要看一眼。
 6. **改 Host 就重新装一次**（remove → install），**改 Client 就刷新页面**。
-7. 新增卡片 = 在 Host 的 `buildHud` 里加一个数据块 + 在 Client 的 `cards.push(...)` 里加一张卡；别忘了设置里的开关。
+7. 新增卡片 = 在 Host 的 `buildHud` 里加一个数据块 + 在 Client 的 `page` 里 `h(Card, { span: [w, h], … })`；别忘了设置里「卡片」组的开关（只有体重 / 任务 / 记账三张是可选的）。
 8. 每次改动**自己先跑一遍** `node --check plugin/client.js`，再用 `spike/probe-hud.mjs` 之类独立脚本验证 Host 逻辑——不要靠"打开页面看看"。
+9. **视觉验证走设计工作台**：设计稿放 `notes/design/`，用 `preview_page` 打开、`check_design` 量（两种尺寸组）、`look_design` 看深色。**不要**为了能量到而给插件加 HTML 路由、起自己的服务或开浏览器截图（`notes/` 不进 git，但它是产物、不是检查页）。
 
 ## 6. 坑（踩过的）
 
@@ -113,7 +117,7 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
   **2026-11-20 补充（v1.1.8 实测）**：这次 remove → install 之后 `hud.js` / `activity.js` / `index.js` / `inbox.js` 的新代码**确实生效了**（`/hud` 多出 `tasks.inboxCount`、`GET /inbox` 回 405 而不是 404），唯独 `update.js` 里那个「模块加载时读一次」的 `PLUGIN_VERSION` 还是旧值——说明重装大概率是**按文件重新求值**（没改动的文件继续吃旧模块）。两条结论：① 判活永远找一个「只有新代码才会做」的副作用，别信 install 的返回值；② **别把可观测状态缓存在模块顶层**，版本号就是活例子（v1.1.8 起 `pluginVersion()` 每次读 package.json）。
 - **写 NowTree 的库有三个硬约束**（2026-11-20，v1.1.8）：① 它是 **rollback journal（不是 WAL）**，写的时候会短暂锁库——必须 `PRAGMA busy_timeout=3000` + `BEGIN IMMEDIATE`，否则一撞上 NowTree 自己落盘就 `SQLITE_BUSY`；② Inbox 的判定是 **`status='inbox'` 且 `category IS NULL`**（`time_slot='none'`），照抄它自己新建记录的形状（`priority=1`、`show_in_next=0`、`order_index=NULL`），`created_time` 必须是 **UTC + 9 位小数秒 + `+00:00`**；③ `new DatabaseSync(path)` 在**路径不存在时会凭空造一个空库**——写之前必须 `existsSync`，否则会在 NowTree 目录里留一个没有表结构的假库。回归用例：`probe-inbox.mjs`（38 项，含「原有行逐字节未变」「锁住时等到超时并报 busy」「不存在时不造文件」）。
 - **插件路由不设防**（见约定 2）。
-- **NowTree 的 `time_slot` 语义**：库里 58 条 active，但符合 NowTree 自身"Next"语义的只有 2 条。本插件的口径是**用户视角**——只要 `time_slot` 命中当前时段就显示，另用 `NEXT` 徽标标出哪些在 NowTree 的 Next 里。
+- **NowTree 的 `time_slot` 语义**：库里 58 条 active，但符合 NowTree 自身"Next"语义的只有 2 条。本插件的口径是**用户视角**——只要 `time_slot` 命中当前时段就显示。Host 会给每条带一个 `next` 布尔（`category='next_action'` 且顶层，或 `show_in_next=1`），但**页面不再画 NEXT 徽标**（v1.1 起只画圆点 + 标题）；要用它得先加回 UI。
 - **AW 事件量**：一天 500+ 条正常，`limit=20000` 足够；不要按秒刷。
 - **`window.open`** 在 DSH 里能打开外部网页（网页对话卡就是这么做的），但不能 iframe 站外页面（会被 X-Frame-Options 拒绝）。
 - **会话点击跳转**走 `ctx.get('uiWorkspace')?.openSession(id)`（原生侧栏就是这么调的）。若拿不到会 `console.warn`，需要在浏览器控制台确认。
@@ -139,20 +143,22 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
 
 ## 7. 当前状态
 
-- ✅ 七张卡：当前时段任务（**v1.1.8 起右上角有「+」：弹窗填标题/备注，直接记一条到 NowTree 的 Inbox**）、天气（逐小时图标）、最近会话（运行中转圈 / hover 高亮 / 点击跳转）、专注（横向条形图 + **连续最长**一段，**v1.1.1 起数据自己采**）、热力日历（当月 · GitHub 风格）、**倒计时（v1.1.6：单个 · 一段时长 · Host 侧计时 · 到点弹系统通知）**、**体重（v1.1.0：最近有数据的 7 个测量日 · 手写 SVG 折线 · v1.1.8 加均值虚线）**。
-  （相框卡在 v1.1.6 移除：上传/删除路由与 `lifehud-photo.*` 存储一并删掉，已存在的照片文件不自动删、只是不再读。）
-  「网页对话 ↗」是工具条上的外链按钮（`window.open`），**不是卡片**。
-- ✅ 布局：flex 便当盒两行 —— 行 1 = 天气(宽) · 体重 · 任务；行 2 = 专注 · 会话 · 倒计时 · 热力。
-  （体重与热力 2026-11-09 换过位置：体重进更高的第一行、热力下到第二行第四格。）
-  体重卡用 `Card` 的 `cellStyle` 给了 `flex: 1.2 1 0`（比任务卡略宽），要再调就改这一个数。
-- ✅ 设置窗口：背景（无/渐变/纯色/图片 URL）、天气小时数、**体重卡开关**、**专注卡采集开关**（v1.1.1，只管展示）、网页对话地址、定位、诊断。
-  这些界面设置存在浏览器 **localStorage**（键 `lifehud.settings.v1`）；Host 侧的 `lifehud-settings.json` 只存 `latitude/longitude/locationName/appAliases`。
+- ✅ **八张卡**（v1.2）：当前时段任务（**v1.1.8 起右上角有「+」：弹窗填标题/备注，直接记一条到 NowTree 的 Inbox**）、天气（逐小时图标）、最近会话（运行中转圈 / hover 高亮 / 点击跳转）、专注（横向条形图 + **连续最长**一段，**v1.1.1 起数据自己采**、**v1.2 起常开且可点开详情**）、热力日历（当月 · GitHub 风格）、**倒计时（v1.1.6）**、**体重（v1.1.0，v1.2 可点开详情）**、**记账（v1.2：只读本机蜂记账库，今日支出 + 本月结余，详情四块 + ↗）**。
+  （相框卡在 v1.1.6 移除；「网页对话 ↗」是工具条上的外链按钮，**不是卡片**。）
+- ✅ 布局（v1.2）：**Grid 卡片墙**。页面壳 `S.page` 仍是 `overflow:hidden`，滚动由 `.lh-wall` 承担。
+  - `.lh-wall-box{container-type:inline-size}` 只当容器查询的锚；`.lh-wall` 是 `repeat(4,minmax(0,1fr))` + `gap:14` + `grid-auto-flow:row dense` + `align-content:start`。
+  - 断点按**墙宽**（容器查询，不是视口）：≥1050 → 5 列；≤700 → 3；≤540 → 2；≤420 → 1（所有卡通栏）。
+  - 卡片 span：天气/体重/专注/记账 `[2,1]`、任务/会话/倒计时 `[1,1]`、热力 `[1,2]`。`Card` 的 `span` 同时决定 `minHeight`（1x1 = 300、2x1 = 320、1x2 也按 300 —— 第二行通常是空的，给两行会把同一行的卡一起拉高）。
+  - **坑**：`.lh-cell` 内部必须走 flex 纵向流（`S.card` 是 `flex:1 1 auto`）。用 `block` + `min-height:100%` 会让「换行后的内容」被 max-content 低估，行高不够 → 卡片从底下裁掉内容（设计稿阶段踩过）。
+- ✅ 详情层（v1.2）：点专注 / 体重 / 记账卡 → 墙 `filter:blur(9px)` + `opacity:.45` + `scale(.985)` + `inert`，浮层从**源卡左上角按源卡宽度等比缩放**长到终态（`.36s`）。`Esc` / 点灰区 / 右上 × 三种方式关闭；**URL 不变、不进历史、刷新回卡片墙**。浮层必须挂在 `.lh-wall` **外面**（墙加了 `filter` 会成为 fixed 后代的包含块）。
+- ✅ 设置窗口（v1.2 重做）：四组 —— **外观**（背景 无/渐变/纯色/图片 URL、天气小时数）/ **卡片**（体重 · 任务 · 记账 三个开关）/ **数据源**（网页对话地址、记账数据库、主账本、天气位置）/ **版本与更新**（+ 诊断）。专注那条开关**已删除**（专注卡常开）。
+  界面设置存在浏览器 **localStorage**（键 `lifehud.settings.v1`）；Host 侧的 `lifehud-settings.json` 存 `latitude/longitude/locationName/appAliases` + `booksDbPath/booksLedgerId/booksOn/tasksOn`（由页面镜像过去）。
 - ✅ 开机预热：Host `apply()` 里先跑一次 `buildHud` + `readWeight`；Client 加载时 `fetchHud()` / `fetchWeight()` 预取。
 - ✅ HUD 自动刷新（v1.1.1）：Client `useHud()` 每 5 分钟静默重取一次（页面隐藏时不发请求，`visibilitychange` 回页面补一次；三道护栏防并发：hidden / `prefetch` 在飞 / `HUD_TTL` 未过期都跳过）。
 - ✅ 体重同步：Host 每 10 分钟自动拉一次小米云（定时器可 dispose）；页面「刷新」按钮带 `?force=1` 立即拉，**这是"刚踩秤就能看到"的主路径**。
 - ✅ 体重健壮性（v1.1.3）：会话过期不再被误报成「云端异常」（426/SERVICETOKEN_EXPIRED → `session-expired`，卡片提示「请重新登录」）；设备指纹改成持久固定（见 §6），避免被小米风控当成盗号而提前掐会话。
 - ✅ 天气（v1.1.4 / v1.1.5 / v1.1.8 / v1.1.9 / **v1.1.10**）：取数逻辑收在 `lib/weather.js` 的 `createWeatherSource()`（TTL 10 分钟 · 超时 5s · 失败冷却 2 分钟 · 并发单飞 · 落盘兜底 · 失败后 25s 补一次），`readWeather(lat, lon, mode)` 只是它的薄壳，`mode` = `cached` / `refresh` / `retry`（取代原来的 `{force}`）。**Host 每 30 分钟定时暖缓存**（`weatherPollMs`，0 可关），所以关着页面也是新的。卡片备注**按数据年龄**说话：< 1 小时不显示；1–23 小时「预报已 N 小时没更新 · 取自 HH:mm」；≥ 24 小时「预报是 N 天前的」（提亮）；失败信息只进 tooltip。`/hud` 暴露 `weatherDiag`（缓存/失败/超时/冷却/TTL/补拉待办），设置页诊断区另有一行。
-- ✅ v1.1.8 的三处增量：**任务卡「+」→ 收件箱录入**（`POST /inbox`，唯一写外部库的路径，卡片底部显示「NowTree 收件箱 N 条」当下落反馈）、**体重卡均值虚线**（7 个测量日的算术平均，HUD 接口新增 `average`）、**专注卡改「连续最长」**（见 §6）。
+- ✅ v1.1.8 的三处增量：**任务卡「+」→ 收件箱录入**（`POST /inbox`，唯一写外部库的路径；v1.1.8 曾在卡片底部显示「NowTree 收件箱 N 条」，**v1.2 已删**——成功后的 toast 已经在说同一件事）、**体重卡均值虚线**（7 个测量日的算术平均，HUD 接口新增 `average`）、**专注卡改「连续最长」**（见 §6）。
 - ✅ 检查更新（v1.1.2）：页面「设置 → 版本与更新」手动点才联网（**不做启动自动检查**）；Host 读 GitHub Release/Tag，取最大语义版本，有 Release 就显示发布日期与正文；`/hud` 新增 `version` 字段（Host 版本），页面拿它和 `BUILD` 对比提示「页面资源旧了」；上次结果存 localStorage（键 `lifehud.update.v1`，版本变了自动作废，只回显不发请求）。
 - ⚠️ 「打开 DSH 就默认停在这一页」与「自动收起侧边栏」**尚未实现**：DSH 的 layout/sidebar 服务没有公开的"设默认页 / 强制收起"接口，需要单独 spike。
 - ⚠️ 天气的"一句话"是规则拼的，不是模型生成。
@@ -177,8 +183,12 @@ plugin/collector.ps1        长驻子进程，每 2 秒 stdout 一行 JSON（UTF
 - **迁移**：首次启动 `importHistory()` → 复制 AW 库副本（含 `-wal`/`-shm`）到 tmpdir → 只读打开 → 全部 bucket + `events.data` 原样 + `settings.json` 的 `classes` 进 `meta.aw_classes` → `meta.history_imported='1'`（幂等）。**迁完就可以卸载 AW**。
 - **降级**：采集库不存在（刚装、还没采到）→ `focus.available=false` + `heatmap:[]` + `idle` 四档 0，卡片显示「还没有采集到数据」，HUD 其余部分照常。
 - **诊断**：`buildHud().capture` = `{running, pid, dbPath, samples, writes, pending, restarts, noise, pollSeconds, lastSampleAt, lastError, warnings[]}`（`writes` 是 INSERT+UPDATE 的写入次数，不是库内行数；v1.1.2 从 `rows` 改名）。采集器 stderr 只在进程退出时随详情进 `warnings`，另有退出码与迁移失败。这些字段只走 `/hud` 接口与探针；设置里的诊断区目前只渲染 `warnings` 文本，**不渲染 `capture.*`**。
-- **改它的入口**：`plugin/collector.ps1`（采样）、`lib/capture.js`（合并/落盘/迁移）、`lib/activity.js`（聚合）、`lib/hud.js`（组装）。
-- **验证**：`node spike/probe-hud.mjs`（确定性 60 项，末组是天气超时/冷却/单飞/force）、`node spike/probe-hud.mjs --real`（真实采集库）、`node spike/probe-focus.mjs [http://127.0.0.1:<端口>]`（独立验收：模型/迁移对账、AFK 口径、合并压缩、单例、HTTP；它的 A18/A19/B1 依赖「本机 AW 已停」这个前提，AW 又被启动时会红，与代码无关）。
+- **改它的入口**：`plugin/collector.ps1`（采样）、`lib/capture.js`（合并/落盘/迁移）、`lib/activity.js`（聚合）、`lib/hud.js`（组装）、**`lib/focus-detail.js`（v1.2 详情页的聚合）**。
+- **详情（v1.2）**：`GET /lifehud/api/focus?range=today|7d` → `lib/focus-detail.js readFocusDetail(config, range, aliases)`，
+  口径是**本地日历日**（不是卡片上那个滚动 24h，D26）；返回 `{available, totals:{trackedSec,afkSec,apps}, hourly, days, apps, switches:{count,avgRunSec}}`。
+  它 **import** `activity.js` 的 `createAfkIndex / parseEventData / appDisplayName / FOCUS_RUN_GAP_MS`（只有一份实现），但聚合循环是新写的——
+  `readOwnActivity` 没有小时桶/日桶/切换数。**桶名是 `currentwindow` / `afkstatus`**，写成 `window` / `afk` 会静默返回 0 行（页面永远"还没有采集到数据"还不报错）。
+- **验证**：`node spike/probe-hud.mjs`（确定性 61 项，末组是天气超时/冷却/单飞/force）、`node spike/probe-hud.mjs --real`（真实采集库）、`node spike/probe-focus.mjs [http://127.0.0.1:<端口>]`（独立验收：模型/迁移对账、AFK 口径、合并压缩、单例、HTTP；它的 A18/A19/B1 依赖「本机 AW 已停」这个前提，AW 又被启动时会红，与代码无关）。
 
 ### 体重卡怎么工作（v1.1.0，重要）
 
@@ -207,8 +217,11 @@ plugin/collector.ps1        长驻子进程，每 2 秒 stdout 一行 JSON（UTF
   4. 底部日期标签行：字号同样 `12.5px`、颜色 `rgba(128,128,128,0.85)`，与点中心对齐（日期行要让出纵轴 gutter 的 34px）；
   5. 颜色只用 `currentColor` / `rgba(128,128,128,α)`，深/浅主题都要能读；
   6. **均值虚线（v1.1.8）**：横穿绘图区的一条 `strokeDasharray:'5 4'` / `rgba(128,128,128,0.6)` 细线，位置 = `average` 在 nice 轴上的百分比（值永远落在轴范围内，不需要改轴）；线右端上方一行 `11px` 的「均值 67.42」——**必须是 HTML 覆盖层**（SVG `<text>` 会被拉伸变形）；它排在网格之后、折线与圆点之前，别盖住数据。
-- **改它的入口**：`client.js` 的 `useWeight` / `WeightChart` / `WeightBody`；Host 侧 `plugin/lib/weight.js` 的 `readWeight` / `pullWeight` / `miFailureReason`。
-- **验证**：`node spike/probe-weight.mjs [http://127.0.0.1:<端口>]`（53 项，含幂等/缺失日/stale/TTL/失败分类/设备指纹/`average` 均值/路由契约）。**路由契约里 `allowed` 字段清单是白名单**：加字段必须同步改它，否则 7.1 会红。
+- **改它的入口**：`client.js` 的 `useWeight` / `WeightChart` / `WeightBody` / `WeightDetail`；Host 侧 `plugin/lib/weight.js` 的 `readWeight` / `pullWeight` / `readWeightLocalOnly` / `miFailureReason`。
+- **详情（v1.2）**：`GET /lifehud/api/weight?local=1&days=7|30|90` → `readWeightLocalOnly()`，**只读本地库、不打云、不写库**（D25）。
+  不要拿详情去调 `readWeight`：它一进来就 `pullWeight` + `saveWeightRows`，于是每切一次范围都是一次云端请求，还会被 10 分钟 TTL 反噬。
+  `days` = **最近 N 个测量日**；`samples[].*Rate` 已经是百分数（别 ×100），`ts` 是**秒**（别 `new Date(ts)`）。`hasBodyComp` 为 false 时前端整块不渲染（D19）。
+- **验证**：`node spike/probe-weight.mjs [http://127.0.0.1:<端口>]`（53 项，含幂等/缺失日/stale/TTL/失败分类/设备指纹/`average` 均值/路由契约）。**路由契约里 `allowed` 字段清单是白名单**：加字段必须同步改它，否则 7.1 会红。**这个探针会写真库 + 真打小米云**，跑前先备份 `lifehud-weight.db`。
 
 ### 倒计时卡怎么工作（v1.1.6，重要）
 
@@ -248,6 +261,26 @@ Client  ──POST /lifehud/api/countdown {action, ms}──►  lib/countdown.j
 - **验证**：`node spike/probe-countdown.mjs`（31 项）。真通知链路另外手工验过一次：
   2 秒倒计时 → 系统通知库里出现两条 `倒计时结束`（`wpndatabase.db`，**入库有 1–3 秒延迟**）。
 
+### 详情层与记账卡怎么工作（v1.2）
+
+```
+卡片（专注 / 体重 / 记账）
+  └─ onClick → useDetailLayer().open(kind)   先量 getBoundingClientRect（墙虚化前！）
+       └─ DetailLayer（挂在 .lh-wall 外面）
+            ├─ 专注 → GET /lifehud/api/focus?range=today|7d   → lib/focus-detail.js（只读 capture.db）
+            ├─ 体重 → GET /lifehud/api/weight?local=1&days=N  → lib/weight.js readWeightLocalOnly（只读、不联网）
+            └─ 记账 → /hud 里的 books 字段（Host 已在 buildHud 里读好）
+```
+
+- **不写 URL、不进历史**（D2）：关掉就回卡片墙；刷新页面永远回卡片墙。
+- 起点是「源卡左上角 + 按源卡宽度等比缩放」（`measureOrigin`）。起点高度 = 目标高 × scale，**不等于**卡片高度——要完全同尺寸得双轴缩放，那会在 360ms 里把内容拉变形，不做。
+- 起始 `translate` 用 CSS 自定义属性传（`--lh-dx/--lh-dy/--lh-sc`，必须是字符串带单位）。
+- **记账**：`lib/books.js` 的 `readBooks()` 永不抛错，只降级（`no-path/missing/schema/locked/error/off`）；`createBooksSource()` 给 /hud 加 TTL 5 分钟 + 失败冷却 2 分钟 + 单飞，**失败只让 `books` 字段变旧**。库路径/主账本/开关由页面 `POST /settings` 镜像进 `lifehud-settings.json`（Host 读不到 localStorage）；`booksOn=false` 时 Host 直接不读库。
+- **`readBooks` 是同步 SQLite 读**，`Promise.race` 抢不动它（JS 单线程）——所以没做 1.5s 超时，`booksDiag.lastMs` 暴露耗时。
+- 详情里的数字一律 `fontVariantNumeric:'tabular-nums'`；加载态只画一条 1px 进度线，不写「加载中…」。
+
+
+
 ### 内嵌网页是怎么做到的（重要）
 
 **不是 iframe**（站外页面会被 `X-Frame-Options` 拒绝），而是走 DSH 桌面版 preload 暴露的 webview 桥：
@@ -273,7 +306,7 @@ view.addEventListener('dom-ready', () => view.loadURL(url));
 1. 默认页 / 侧栏收起（需要 spike DSH 的 layout 服务）。
 2. 会话卡点击跳转的兜底方案（若 `uiWorkspace` 不可达）。
 3. 体重 v2：体脂 / 肌肉 / BMI 人形图（`weight.raw_json` 已经把 40 个字段全存下来了）、体重目标线。
-4. **专注卡详情页（1.2）**：`capture.db` 已经留好料——`events.data` 是原始 JSON（app/title/status 一个字段不丢）、`meta.aw_classes` 存了 16 条分类正则、`source` 能区分 `live` / `aw-migrated`。可算：应用占比/趋势、切换次数与碎片化指数、标题 Top、24h 节律、AFK 比例、按 `classes` 的分类饼图。
+4. ~~**专注卡详情页（1.2）**~~ —— **v1.2 已做**（`lib/focus-detail.js` + `/lifehud/api/focus` + 详情浮层）。剩下的：分类饼图（`meta.aw_classes` 的 16 条正则还没用）、标题 Top、碎片化指数。
 5. 专注卡「关掉=真停采」：目前开关只影响展示（Host 仍在采集），要做需要 Client → Host 的通道（比如 `POST /lifehud/api/capture {enabled}`）。
 6. 热力日历换指标（当前是本地采集库的每日活跃分钟；token 需自建日表）。
 7. 检查更新「自动查/后台查」：现在刻意是手动（用户 2026-11-12 的选择）；若要改成启动自动查或发现新版弹提示，先跟用户确认联网频率。
