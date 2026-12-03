@@ -12,7 +12,7 @@ import { captureDbPath } from './capture.js';
  * 60 秒够盖住「点开另一个窗口看一眼就回来」，又不至于把上午下午两段完全无关的
  * 使用粘成一段。秒数仍然扣 AFK，所以口径与 top / tracking 一致。
  */
-const FOCUS_RUN_GAP_MS = 60 * 1000;
+export const FOCUS_RUN_GAP_MS = 60 * 1000;
 
 /** Built-in friendly names for the apps the collector sees as `<name>.exe`. */
 const DEFAULT_APP_ALIASES = {
@@ -54,7 +54,7 @@ const DEFAULT_APP_ALIASES = {
  * @param {Record<string,string>} aliases user aliases
  * @returns {string} display name
  */
-function appDisplayName(raw, aliases = {}) {
+export function appDisplayName(raw, aliases = {}) {
   const key = String(raw ?? '').trim();
   const lower = key.toLowerCase();
   const base = lower.replace(/\.exe$/i, '');
@@ -73,7 +73,7 @@ function appDisplayName(raw, aliases = {}) {
  * @param {Array<[number, number]>} spans AFK 区间（起止毫秒）
  * @returns {(startMs:number, endMs:number) => number} 活跃秒数
  */
-function createAfkIndex(spans) {
+export function createAfkIndex(spans) {
   const sorted = spans.slice().sort((a, b) => a[0] - b[0]);
   let cursor = 0;
   return (startMs, endMs) => {
@@ -93,7 +93,7 @@ function createAfkIndex(spans) {
  * 窗口流与 AFK 流都要解析同一列，抽出来免得两处各写一遍 try/catch。
  * @param {unknown} text @returns {object|null}
  */
-function parseEventData(text) {
+export function parseEventData(text) {
   try {
     const parsed = JSON.parse(String(text ?? ''));
     return parsed && typeof parsed === 'object' ? parsed : null;
@@ -150,7 +150,7 @@ function emptyActivity() {
 export function readOwnActivity(config = {}, days = 84, aliases = {}) {
   const dbPath = captureDbPath(config);
   if (!existsSync(dbPath)) {
-    throw new Error(`本地采集库还没有建立（${CAPTURE_FILE} 会在第一次采样后生成）`);
+    throw new Error(`本地采集库还没有建立（${dbPath} 会在第一次采样后生成）`);
   }
 
   const now = new Date();

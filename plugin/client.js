@@ -24,7 +24,7 @@ if (!window.__lifehudClientRegistered) {
       const PANEL_ID = 'lifehud';
       const NS = 'lifehud';
       /** 客户端构建标记：改这里 → 页面上能一眼看出加载的是哪一版。 */
-      const BUILD = '1.1.11';
+      const BUILD = '1.2.0';
       const HUD_URL = '/lifehud/api/hud';
       const WEIGHT_URL = '/lifehud/api/weight';
       const SETTINGS_URL = '/lifehud/api/settings';
@@ -49,6 +49,19 @@ if (!window.__lifehudClientRegistered) {
         accent: '#2997ff',
         radius: 26,
         radiusSm: 12,
+
+        /* ---- v1.2 设计变量（ROADMAP §4）：新代码只许用这几档 ---- */
+        fs: { micro: 10.5, small: 12.5, mid: 17, large: 22, xl: 32, hero: 52 },
+        sp: { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 },
+        r: { card: 22, pane: 26, sm: 8, pill: 999 },
+        hair: 'inset 0 0 0 0.5px rgba(128,128,128,.22)',
+        hairHi: 'inset 0 0 0 0.5px rgba(128,128,128,.32)',
+        shadow: '0 10px 30px -14px rgba(0,0,0,.35)',
+        shadowHi: '0 22px 48px -18px rgba(0,0,0,.45)',
+        ease: 'cubic-bezier(.2,.8,.3,1)',
+        easePane: 'cubic-bezier(.2,.82,.24,1)',
+        /* 灰阶分级（分类环、柱图）：只靠明度表达大小，不用色相（D35） */
+        gray: ['rgba(128,128,128,.62)', 'rgba(128,128,128,.48)', 'rgba(128,128,128,.36)', 'rgba(128,128,128,.26)', 'rgba(128,128,128,.18)'],
       };
 
       /** @type {{at:number,value:object}|null} */
@@ -101,12 +114,59 @@ if (!window.__lifehudClientRegistered) {
           bgImage: '',
           weatherHours: 8,
           chatUrl: 'https://chat.deepseek.com/',
-          weightCard: true,
-          // 专注卡采集开关（v1.1.1，默认开）：关掉后专注卡只显示「已关闭」。
-          // 和 weightCard 一样存在浏览器 localStorage（同一个键），刷新页面仍然记得。
-          // 语义是「这块屏上要不要看采集结果」，不动 Host 侧已有的数据。
-          focusCapture: true,
+          /**
+           * 卡片开关（v1.2 / D39）：只有这三张可选。
+           * 专注、热力、天气、会话、倒计时常开 —— 专注是插件自己采的，不需要外部软件。
+           * 老版本里的 `weightCard` / `focusCapture` 不再读取：focusCapture 整条删除，
+           * weightCard 改名 weightOn（readSettings 会把它丢掉）。
+           */
+          weightOn: true,
+          tasksOn: true,
+          booksOn: true,
+          /** 蜂记账的库路径（留空 = 不读；卡片显示「读不到记账数据」，不报错）。 */
+          booksDbPath: '',
+          /** 主账本 id（留空 = 取第一个 owner 账本）。 */
+          booksLedgerId: '',
+          /** 记账详情右上角 ↗ 的去处。 */
+          booksUrl: 'http://localhost:8869/app/overview',
         };
+      }
+
+      /** 记账 ↗ 的目标地址（设置里可改，留空回落到默认）。 */
+      function booksUrlOf(settings) {
+        return String(settings?.booksUrl ?? '') || 'http://localhost:8869/app/overview';
+      }
+
+      /** 体重卡开关（老字段叫 weightCard，v1.2 改名 weightOn；两个都认，删了也不出错）。 */
+      function weightOnOf(settings) {
+        if (!settings) return true;
+        if (settings.weightOn === false) return false;
+        if (settings.weightOn === true) return true;
+        return settings.weightCard !== false;
+      }
+
+      /**
+       * 记账/任务这几项 Host 也要知道（要读库、要在 /hud 里下发），
+       * 所以改动时把它们镜像到 Host 的 lifehud-settings.json。
+       * 其余纯前端设置（背景、小时数…）仍只留 localStorage。
+       * 带去重：输入框每敲一个字都会走 onChange，不能每次都写一次文件。
+       */
+      let lastHostSettings = '';
+      function syncHostSettings(value) {
+        const patch = {
+          booksDbPath: String(value.booksDbPath ?? ''),
+          booksLedgerId: String(value.booksLedgerId ?? ''),
+          booksOn: value.booksOn !== false,
+          tasksOn: value.tasksOn !== false,
+        };
+        const signature = JSON.stringify(patch);
+        if (signature === lastHostSettings) return Promise.resolve(null);
+        lastHostSettings = signature;
+        return fetch(SETTINGS_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ settings: patch }),
+        }).catch(() => null);
       }
 
       function readSettings() {
@@ -416,15 +476,15 @@ if (!window.__lifehudClientRegistered) {
         clockDate: { fontSize: 12, color: T.text2, textAlign: 'right', marginTop: 3 },
         toolbar: { display: 'flex', alignItems: 'center', gap: 18, marginBottom: 18, flex: 'none' },
         tab: {
-          fontSize: 13, padding: 0, background: 'none', border: 'none',
+          fontSize: 13, padding: '4px 2px', background: 'none', border: 'none',
           color: T.text2, cursor: 'pointer',
         },
         tabActive: { color: T.text, fontWeight: 600 },
         card: {
-          background: T.card, borderRadius: T.radius,
+          background: T.card, borderRadius: T.r.card,
           padding: '20px 24px', boxSizing: 'border-box',
           display: 'flex', flexDirection: 'column',
-          height: '100%', minHeight: 0, overflow: 'hidden',
+          flex: '1 1 auto', minHeight: 0, overflow: 'hidden',
         },
         cardTitle: { fontSize: 13, color: T.text2, marginBottom: 14, flex: 'none' },
         item: { display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, color: T.text, lineHeight: 1.4 },
@@ -448,16 +508,115 @@ if (!window.__lifehudClientRegistered) {
       const CSS = [
         '@keyframes lifehud-spin{to{transform:rotate(360deg)}}',
         '@keyframes lifehud-toast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}',
-        // 行高：有下限也有上限 —— 下限防止某张卡变矮时整行塌陷，上限防止卡片被拉满。
-        '.lh-rows{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:space-between}',
-        '.lh-row{display:flex;gap:20px;min-height:0}',
-        '.lh-r1{flex:1.15 1 0;min-height:36%;max-height:46%}',
-        '.lh-r2{flex:1 1 0;min-height:36%;max-height:48%}',
-        '.lh-cell{flex:1 1 0;min-width:0;min-height:0;display:flex}',
-        // 卡片必须撑满自己的格子（flex 子项默认按内容宽，会留下一条空白）
-        '.lh-cell > div{flex:1 1 auto;min-width:0;min-height:0}',
-        '.lh-cell-wide{flex:1.45 1 0}',
-        // 热力格子保持正方形，不跟着卡片拉长
+
+        /* ---------------- 卡片墙（v1.2）：Grid + 容器断点 + 墙自己滚 ----------------
+         * 容器查询的锚必须是墙**外面**那一层：@container 只能作用于容器的后代，
+           给 .lh-wall 自己设 container-type 再去改它自己的 grid-template-columns 会被静默忽略。 */
+        '.lh-wall-box{container-type:inline-size;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}',
+        '.lh-wall{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;' +
+          'grid-auto-flow:row dense;grid-auto-rows:auto;align-content:start;' +
+          'flex:1 1 auto;min-height:0;width:100%;padding:2px;overflow:auto;overscroll-behavior:contain}',
+        '@container (min-width:1050px){.lh-wall{grid-template-columns:repeat(5,minmax(0,1fr))}}',
+        '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(3,minmax(0,1fr))}}',
+        '@container (max-width:540px){.lh-wall{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+        '@container (max-width:420px){.lh-wall{grid-template-columns:1fr}' +
+          '.lh-cell{grid-column:1/-1 !important;grid-row:auto !important}}',
+        /* 卡片：外壳只负责圆角/描边/hover；高度由 minHeight（按 span 给）与内容共同决定。
+           内部一律走 flex 纵向流 —— 用 block 会让 max-content 高度低估换行后的内容，
+           行高不够就从底下把内容裁掉（v1.2 设计稿阶段踩过）。 */
+        '.lh-cell{position:relative;display:flex;flex-direction:column;' +
+          'border-radius:22px;overflow:hidden;cursor:pointer;' +
+          'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.22),0 10px 30px -14px rgba(0,0,0,.35);' +
+          'transition:transform .2s cubic-bezier(.2,.8,.3,1),box-shadow .2s cubic-bezier(.2,.8,.3,1)}',
+        '@media (hover:hover) and (pointer:fine){' +
+          '.lh-cell:hover{transform:translateY(-3px);' +
+          'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.32),0 22px 48px -18px rgba(0,0,0,.45)}}',
+        '.lh-cell:focus-visible{outline:2px solid currentColor;outline-offset:2px}',
+        '@media (prefers-reduced-motion:reduce){.lh-cell{transition:none}}',
+
+        /* ---------------- 详情层（v1.2）：墙虚化 + 从源卡左上角等比长大 ---------------- */
+        '.lh-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;' +
+          'background:rgba(0,0,0,.18);animation:lh-fade .2s ease both}',
+        '.lh-pane{display:flex;flex-direction:column;width:75%;max-width:1180px;height:82%;max-height:900px;' +
+          'background:#1c1c1e;border-radius:26px;overflow:hidden;' +
+          'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.26),0 30px 70px -24px rgba(0,0,0,.55);' +
+          'transform-origin:top left;animation:lh-grow .36s cubic-bezier(.2,.82,.24,1) both}',
+        '.lh-pane-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 4px;flex:none}',
+        '.lh-pane-title{font-size:17px;font-weight:600;letter-spacing:-.01em}',
+        '.lh-pane-x{width:28px;height:28px;border:0;border-radius:8px;background:transparent;color:inherit;' +
+          'font-size:17px;line-height:1;cursor:pointer;opacity:.55}',
+        '.lh-pane-x:hover{opacity:1;background:rgba(128,128,128,.14)}',
+        '.lh-pane-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;' +
+          'padding:6px 20px 22px}',
+        '.lh-wall.is-blurred{filter:blur(9px) saturate(.85);opacity:.45;transform:scale(.985);pointer-events:none}',
+        '@keyframes lh-fade{from{opacity:0}to{opacity:1}}',
+        '@keyframes lh-grow{from{opacity:.3;border-radius:22px;' +
+          'transform:translate3d(var(--lh-dx,0px),var(--lh-dy,0px),0) scale(var(--lh-sc,.8))}' +
+          'to{opacity:1;border-radius:26px;transform:none}}',
+        '@media (prefers-reduced-motion:reduce){.lh-layer,.lh-pane{animation:none}}',
+
+        /* 详情层内的通用件 */
+        '.lh-seg{display:inline-flex;gap:4px;padding:3px;border-radius:999px;background:rgba(0,0,0,.28);flex:none}',
+        '.lh-seg button{border:0;background:none;color:#86868b;font-family:inherit;font-size:12.5px;' +
+          'padding:5px 12px;border-radius:999px;cursor:pointer}',
+        '.lh-seg button.on{background:rgba(128,128,128,.26);color:#f5f5f7;font-weight:600}',
+        '.lh-d-sum{font-size:12.5px;color:#86868b;margin:16px 0 12px}',
+        '.lh-d-block{margin-top:20px}',
+        '.lh-d-title{font-size:12.5px;color:#86868b;letter-spacing:.02em;margin-bottom:12px}',
+        '.lh-rhythm{display:flex;align-items:flex-end;gap:3px;height:96px}',
+        '.lh-rhythm i{flex:1;min-width:0;background:currentColor;opacity:.55;border-radius:3px 3px 0 0}',
+        '.lh-rhythm-axis{display:flex;justify-content:space-between;margin-top:8px;font-size:12.5px;color:#86868b}',
+        '.lh-app{display:flex;align-items:center;gap:12px;padding:7px 0}',
+        '.lh-app .n{width:132px;flex:none;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.lh-app .track{flex:1;height:6px;border-radius:3px;background:#2c2c2e;overflow:hidden}',
+        '.lh-app .fill{height:100%;border-radius:3px;background:currentColor;opacity:.8}',
+        '.lh-app .d{width:76px;flex:none;text-align:right;font-size:12.5px;color:#86868b}',
+        '.lh-app .p{width:44px;flex:none;text-align:right;font-size:12.5px;color:#86868b}',
+        '.lh-foot-line{display:flex;gap:24px;font-size:12.5px;color:#86868b;margin-top:20px}',
+        '.lh-foot-line b{color:#f5f5f7;font-weight:600;font-size:17px}',
+        '.lh-big{display:flex;align-items:baseline;gap:8px;margin-top:16px}',
+        '.lh-big .v{font-size:32px;font-weight:600;letter-spacing:-.03em;line-height:1}',
+        '.lh-big .u{font-size:12.5px;color:#86868b}',
+        '.lh-big .d{margin-left:auto;font-size:12.5px;color:#86868b}',
+        '.lh-comp{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:12px}',
+        '.lh-comp .k{font-size:12.5px;color:#86868b}',
+        '.lh-comp .v{font-size:17px;font-weight:600;margin-top:2px}',
+        '.lh-comp svg{width:100%;height:64px;margin-top:8px;display:block;overflow:visible}',
+        '.lh-table{width:100%;border-collapse:collapse;margin-top:12px}',
+        '.lh-table th{text-align:right;font-weight:400;font-size:12.5px;color:#86868b;padding:0 0 6px;' +
+          'border-bottom:1px solid #2c2c2e}',
+        '.lh-table th:first-child,.lh-table td:first-child{text-align:left}',
+        '.lh-table td{height:28px;text-align:right;font-size:12.5px;color:#86868b;' +
+          'border-bottom:1px solid rgba(128,128,128,.12)}',
+        '.lh-table td.w{color:#f5f5f7}',
+        '.lh-table-wrap{display:flex;align-items:flex-start;gap:16px}',
+        '.lh-table-wrap .lh-table{flex:1;min-width:0}',
+        '.lh-kpi{display:flex;gap:24px;margin-top:16px;flex-wrap:wrap}',
+        '.lh-kpi .k{font-size:12.5px;color:#86868b}',
+        '.lh-kpi .v{font-size:17px;font-weight:600;margin-top:2px}',
+        '.lh-donut-wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}',
+        '.lh-donut{width:148px;height:148px;flex:none}',
+        '.lh-cats{flex:1;min-width:180px}',
+        '.lh-cat{display:flex;align-items:center;gap:12px;padding:5px 0;font-size:12.5px}',
+        '.lh-cat .sw{width:8px;height:8px;border-radius:2px;flex:none}',
+        '.lh-cat .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f5f5f7}',
+        '.lh-cat .p{width:44px;text-align:right;color:#86868b}',
+        '.lh-cat .a{width:66px;text-align:right;color:#86868b}',
+        '.lh-week{display:flex;align-items:flex-end;gap:12px;height:96px}',
+        '.lh-week .b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;' +
+          'gap:8px;height:100%}',
+        '.lh-week .b i{display:block;width:100%;border-radius:4px 4px 0 0;background:currentColor;opacity:.28}',
+        '.lh-week .b.today i{opacity:.55}',
+        '.lh-week .b span{font-size:12.5px;color:#86868b}',
+        '.lh-ledger{display:flex;align-items:center;gap:12px;padding:7px 0;font-size:14px;' +
+          'border-bottom:1px solid rgba(128,128,128,.12)}',
+        '.lh-ledger .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.lh-ledger .c{font-size:12.5px;color:#86868b}',
+        '.lh-ledger .a{width:84px;text-align:right;font-size:12.5px;color:#86868b}',
+        '.lh-loading-line{height:1px;background:currentColor;opacity:.4;transform-origin:left;' +
+          'animation:lh-load 1.1s ease-in-out infinite}',
+        '@keyframes lh-load{0%{transform:scaleX(.05)}50%{transform:scaleX(.7)}100%{transform:scaleX(.05)}}',
+
         // 热力格子铺满卡片：行高等分，格子随卡片变大（不再只堆在顶部）
         '.lh-heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:5px;height:100%}',
         '.lh-heat-cell{border-radius:6px;background:currentColor;min-height:6px}',
@@ -471,7 +630,7 @@ if (!window.__lifehudClientRegistered) {
         '.lh-cd-key:disabled{opacity:.45;cursor:default}',
         '.lh-cd-key strong{font-size:22px;font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
         '.lh-cd-key span{font-size:11px;opacity:.55;letter-spacing:.02em}',
-        '.lh-cd-link{border:none;background:none;color:currentColor;opacity:.55;font-size:12px;cursor:pointer;padding:2px 0;transition:opacity .15s ease}',
+        '.lh-cd-link{border:none;background:none;color:currentColor;opacity:.55;font-size:12px;cursor:pointer;padding:4px 2px;transition:opacity .15s ease}',
         '.lh-cd-link:hover{opacity:.9}',
         '.lh-cd-link:disabled{opacity:.3;cursor:default}',
         '.lh-cd-pop{animation:lifehud-cd-pop .7s ease-out 2}',
@@ -479,15 +638,108 @@ if (!window.__lifehudClientRegistered) {
         '.lh-cd-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:10px}',
         // 数字块在剩余空间里垂直居中（卡片高时不再顶在上沿）
         '.lh-cd-stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center}',
-        '@media (max-width:900px){',
-        '.lh-row{flex-wrap:wrap;max-height:none;gap:16px}',
-        '.lh-cell,.lh-cell-wide{flex:1 1 45%}',
-        '}',
       ].join('');
+
+      /* ------------------------------------------------------ 详情层（v1.2） */
+
+      /**
+       * 浮层终态尺寸 —— 必须与 CSS 里 `.lh-pane` 的 width/height/max-* 一个字不差，
+       * 否则「从卡片左上角长大」的起点会偏。
+       */
+      const PANE = { w: 0.75, maxW: 1180, h: 0.82, maxH: 900 };
+
+      /**
+       * 起点：源卡左上角，按「源卡宽 / 目标宽」**等比**缩放。
+       * 只有宽度是准的：起点高度 = 目标高 × scale，与卡片高度无关。
+       * 要完全同尺寸必须 scaleX/scaleY 双轴，那会在 360ms 里把内容拉变形 —— 不做。
+       * @param {{left:number,top:number,width:number}} rect
+       * @returns {{dx:number,dy:number,scale:number}}
+       */
+      function measureOrigin(rect) {
+        const tw = Math.min(window.innerWidth * PANE.w, PANE.maxW);
+        // 必须夹 maxH：屏高 > 1098 时 82% 会被 900 夹住，居中位置不再是 H×9%。
+        const th = Math.min(window.innerHeight * PANE.h, PANE.maxH);
+        const cx = (window.innerWidth - tw) / 2;
+        const cy = (window.innerHeight - th) / 2;
+        return { dx: rect.left - cx, dy: rect.top - cy, scale: rect.width / tw };
+      }
+
+      /** 详情层的开关状态。起点必须在墙加 is-blurred 之前量（虚化会改 transform）。 */
+      function useDetailLayer() {
+        const [detail, setDetail] = React.useState(null);
+        const open = React.useCallback((kind) => (e) => {
+          const el = e && e.currentTarget ? e.currentTarget : null;
+          const rect = el
+            ? el.getBoundingClientRect()
+            : { left: 0, top: 0, width: 320 };
+          setDetail({ kind, origin: measureOrigin(rect) });
+        }, []);
+        const close = React.useCallback(() => setDetail(null), []);
+        React.useEffect(() => {
+          if (!detail) return undefined;
+          const onKey = (ev) => { if (ev.key === 'Escape') close(); };
+          window.addEventListener('keydown', onKey);
+          return () => window.removeEventListener('keydown', onKey);
+        }, [detail, close]);
+        return { detail, open, close };
+      }
+
+      function DetailLayer(props) {
+        const { detail, onClose } = props;
+        if (!detail) return null;
+        const focus = detail.kind === 'focus';
+        const weight = detail.kind === 'weight';
+        const title = focus ? '专注' : weight ? '体重' : '记账';
+        return h('div', {
+          className: 'lh-layer',
+          onMouseDown: (e) => { if (e.target === e.currentTarget) onClose(); },
+        }, h('div', {
+          className: 'lh-pane',
+          role: 'dialog',
+          'aria-modal': true,
+          'aria-label': `${title}详情`,
+          style: {
+            '--lh-dx': `${detail.origin.dx}px`,
+            '--lh-dy': `${detail.origin.dy}px`,
+            '--lh-sc': String(detail.origin.scale),
+          },
+        }, [
+          h('div', { key: 'head', className: 'lh-pane-head' }, [
+            h('span', { key: 't', className: 'lh-pane-title' }, title),
+            h('div', { key: 'a', style: { display: 'flex', alignItems: 'center', gap: 12 } }, [
+              !focus && !weight ? h('button', {
+                key: 'open',
+                type: 'button',
+                className: 'lh-pane-x',
+                title: '在浏览器里打开蜂记账',
+                onClick: () => window.open(props.booksUrl, '_blank', 'noopener'),
+              }, '↗') : null,
+              h('button', {
+                key: 'x', type: 'button', className: 'lh-pane-x', onClick: onClose,
+                autoFocus: true, 'aria-label': '关闭',
+              }, '×'),
+            ]),
+          ]),
+          h('div', { key: 'body', className: 'lh-pane-body' },
+            focus ? h(FocusDetail) : weight ? h(WeightDetail) : h(BooksDetail, { books: props.books })),
+        ]));
+      }
+
+      /* ---------------------------------------------------------------- 卡片 */
+
+      /** 卡片最小高度：由内容撑，但给一个与 span 相称的地板（否则窄屏下会被压扁）。 */
+      function cellMinHeight(span) {
+        // 1x2（热力）只按一行给地板：第 4 行通常没有别的卡，行高会塌成 0，
+        // 给两行的高度反而会把同一行的任务/会话/倒计时一起拉高。
+        if (span[1] > 1) return 300;
+        return span[0] > 1 ? 320 : 300;
+      }
 
       function Card(props) {
         // `action`（v1.1.8）：标题右侧的卡片级操作，目前只有任务卡的「+」（记一条到收件箱）。
         // 做成标题行的右端，而不是浮在卡片角上，这样标题与按钮共用一条基线，换字号也不会错位。
+        const span = props.span || [1, 1];
+        const clickable = typeof props.onOpen === 'function';
         const head = props.title || props.action
           ? h('div', {
             key: 'head',
@@ -504,10 +756,23 @@ if (!window.__lifehudClientRegistered) {
             props.action ? h('div', { key: 'a', style: { flex: 'none', display: 'flex' } }, props.action) : null,
           ])
           : null;
+        // 可点性只靠 cursor + 上浮 + 焦点环表达，不加任何「点击查看」提示（宪法第 1 条）
         return h('div', {
-          className: `lh-cell${props.wide ? ' lh-cell-wide' : ''}`,
-          // cellStyle 调的是「格子」的宽度比例（行内 flex 子项），不影响卡片内边距
-          style: props.cellStyle ?? undefined,
+          className: 'lh-cell',
+          style: {
+            gridColumn: `span ${span[0]}`,
+            gridRow: `span ${span[1]}`,
+            minHeight: cellMinHeight(span),
+            cursor: clickable ? 'pointer' : 'default',
+            ...(props.cellStyle ?? {}),
+          },
+          tabIndex: clickable ? 0 : undefined,
+          role: clickable ? 'button' : undefined,
+          'aria-label': clickable ? `${props.title ?? ''}详情` : undefined,
+          onClick: clickable ? props.onOpen : undefined,
+          onKeyDown: clickable ? (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); props.onOpen(e); }
+          } : undefined,
         },
           h('div', { style: { ...S.card, ...(props.style ?? {}) } }, [
             head,
@@ -1014,15 +1279,8 @@ if (!window.__lifehudClientRegistered) {
               }, fmtWeightValue(latest.weight_kg)),
               h('span', { key: 'u', style: { fontSize: 12, color: T.text2 } }, 'kg'),
             ]),
-            data.lastSyncAt
-              ? h('span', {
-                key: 's',
-                style: {
-                  fontSize: 11, color: T.text2, flex: '0 1 auto', textAlign: 'right',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                },
-              }, `最后同步：${relTime(data.lastSyncAt)}`)
-              : null,
+            // v1.2：删掉「最后同步：X 前」。成功态不需要这行——曲线本身就是数据；
+            // 失败态下面那五行提示全部保留（静默失败比多一行字糟得多）。
           ]),
           h(WeightChart, { key: 'chart', points, average: data.average }),
           staleText
@@ -1302,13 +1560,10 @@ if (!window.__lifehudClientRegistered) {
             ]),
             h('div', {
               key: 'foot',
-              style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10, flex: 'none' },
+              title: '到点会弹 Windows 系统通知；单次最多 24 小时',
+              style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 10, flex: 'none' },
             }, [
-              h('span', {
-                key: 'hint',
-                title: '到点会弹 Windows 系统通知；单次最多 24 小时',
-                style: { fontSize: 11.5, color: T.text2, whiteSpace: 'nowrap' },
-              }, '最多 24 小时'),
+              // v1.2：删掉「最多 24 小时」这行可见文字（tooltip 保留在整行上）。
               // 每次进自定义都从 00:00:00 起（不沿用上一次的设定，2026-11-19 用户要求）
               ghost('自定义…', () => { setHh(0); setMm(0); setSs(0); setCustom(true); }),
             ]),
@@ -1354,53 +1609,527 @@ if (!window.__lifehudClientRegistered) {
         ]);
       }
 
+      /* -------------------------------------------------------- 详情层内容 */
+
+      const FOCUS_URL = '/lifehud/api/focus';
+
+      /** 极简取数：打开浮层才请求（懒加载），切范围才重取。加载态只画一条 1px 进度线。 */
+      function useJson(url) {
+        const [state, setState] = React.useState({ loading: true, data: null });
+        React.useEffect(() => {
+          let alive = true;
+          setState({ loading: true, data: null });
+          fetch(url, { headers: { accept: 'application/json' } })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => { if (alive) setState({ loading: false, data }); })
+            .catch(() => { if (alive) setState({ loading: false, data: null }); });
+          return () => { alive = false; };
+        }, [url]);
+        return state;
+      }
+
+      /** 范围切换：两/三枚胶囊。 */
+      function Seg(props) {
+        return h('div', { className: 'lh-seg' }, props.options.map((opt) => h('button', {
+          key: String(opt.value),
+          type: 'button',
+          className: opt.value === props.value ? 'on' : undefined,
+          onClick: () => props.onChange(opt.value),
+        }, opt.label)));
+      }
+
+      function FocusDetail() {
+        const [range, setRange] = React.useState('today');
+        const { loading, data } = useJson(`${FOCUS_URL}?range=${range}`);
+        const seg = h(Seg, {
+          value: range,
+          onChange: setRange,
+          options: [{ value: 'today', label: '今天' }, { value: '7d', label: '近 7 天' }],
+        });
+        if (loading && !data) {
+          return h('div', null, [seg, h('div', { key: 'l', className: 'lh-loading-line', style: { marginTop: 16 } })]);
+        }
+        if (!data || data.available === false) {
+          return h('div', null, [seg, h('div', { key: 'e', style: { ...S.empty, marginTop: 16 } }, '还没有采集到数据')]);
+        }
+        const totals = data.totals ?? {};
+        const tracked = Number(totals.trackedSec ?? 0);
+        const afk = Number(totals.afkSec ?? 0);
+        const afkShare = tracked + afk > 0 ? Math.round((afk / (tracked + afk)) * 100) : null;
+        const buckets = range === 'today' ? (data.hourly ?? []) : (data.days ?? []);
+        const bucketMax = Math.max(1, ...buckets.map((b) => Number(b.sec ?? 0)));
+        const apps = (data.apps ?? []).slice(0, 8);
+        return h('div', null, [
+          seg,
+          h('div', { key: 'sum', className: 'lh-d-sum num' },
+            `追踪 ${fmtDuration(tracked / 60)} · AFK ${afkShare === null ? '—' : `${afkShare}%`}`),
+          h('div', { key: 'rhythm', className: 'lh-d-block' }, [
+            h('div', { key: 't', className: 'lh-d-title' }, range === 'today' ? '今天每小时' : '近 7 天'),
+            h('div', { key: 'r', className: 'lh-rhythm' }, buckets.map((b, i) => h('i', {
+              key: i,
+              title: range === 'today' ? `${i} 时 · ${fmtDuration(Number(b.sec ?? 0) / 60)}` : `${b.date} · ${fmtDuration(Number(b.sec ?? 0) / 60)}`,
+              style: { height: `${Math.max(2, (Number(b.sec ?? 0) / bucketMax) * 100)}%`, opacity: Number(b.sec ?? 0) > 0 ? 0.55 : 0.1 },
+            }))),
+            range === 'today'
+              ? h('div', { key: 'ax', className: 'lh-rhythm-axis' }, ['0', '6', '12', '18', '23'].map((x) => h('span', { key: x }, x)))
+              : h('div', { key: 'ax', className: 'lh-rhythm-axis' }, buckets.map((b) => h('span', { key: b.date }, fmtMonthDay(b.date)))),
+          ]),
+          h('div', { key: 'apps', className: 'lh-d-block' }, [
+            h('div', { key: 't', className: 'lh-d-title' }, '应用 Top 8'),
+            apps.length === 0
+              ? h('div', { key: 'e', style: S.empty }, '这段时间没有记录')
+              : h('div', { key: 'l' }, apps.map((a) => h('div', { key: a.app, className: 'lh-app' }, [
+                h('span', { key: 'n', className: 'n' }, a.app),
+                h('span', { key: 't', className: 'track' },
+                  h('span', { className: 'fill', style: { display: 'block', width: `${Math.max(2, (a.share ?? 0) * 100)}%` } })),
+                h('span', { key: 'd', className: 'd num' }, fmtDuration(Number(a.sec ?? 0) / 60)),
+                h('span', { key: 'p', className: 'p num' }, `${Math.round((a.share ?? 0) * 100)}%`),
+              ]))),
+          ]),
+          h('div', { key: 'foot', className: 'lh-foot-line' }, [
+            h('span', { key: 's' }, ['切换 ', h('b', { key: 'n', className: 'num' }, String(data.switches?.count ?? 0)), ' 次']),
+            h('span', { key: 'a' }, ['平均每段 ', h('b', { key: 'n', className: 'num' }, String(Math.round((data.switches?.avgRunSec ?? 0) / 60))), ' 分']),
+          ]),
+        ]);
+      }
+
+      /** 体脂 / 肌肉小图：纵轴按数据范围取（不是 0 起，否则曲线是一条直线）。 */
+      function CompChart(props) {
+        const values = props.values ?? [];
+        if (values.length < 2) return null;
+        const lo = Math.min(...values);
+        const hi = Math.max(...values);
+        const pad = Math.max(0.2, (hi - lo) * 0.25);
+        const min = lo - pad;
+        const max = hi + pad;
+        const W = 260;
+        const H = 64;
+        const pts = values.map((v, i) => [
+          ((i + 0.5) / values.length) * W,
+          ((max - v) / ((max - min) || 1)) * H,
+        ]);
+        return h('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, [
+          h('line', {
+            key: 'g', x1: 0, x2: W, y1: H / 2, y2: H / 2,
+            stroke: 'rgba(128,128,128,0.18)', strokeWidth: 1, strokeDasharray: '2 3',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('polyline', {
+            key: 'l',
+            points: pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1.6,
+            strokeLinecap: 'round', strokeLinejoin: 'round',
+            vectorEffect: 'non-scaling-stroke', opacity: 0.8,
+          }),
+        ]);
+      }
+
+      /** 固定形态的小剪影（D18：不做体型映射，恒定不变）。 */
+      function BodyGlyph() {
+        const c = 'rgba(128,128,128,.32)';
+        return h('svg', {
+          width: 56, height: 120, viewBox: '0 0 56 120', 'aria-hidden': 'true',
+          style: { flex: 'none', marginTop: 2 },
+        }, [
+          h('circle', { key: 'h', cx: 28, cy: 13, r: 9, fill: c }),
+          h('path', { key: 'b', d: 'M18 26h20l4 24-4 2v18h-6V54h-8v16h-6V52l-4-2z', fill: c }),
+          h('rect', { key: 'l1', x: 20, y: 72, width: 6, height: 40, rx: 3, fill: c }),
+          h('rect', { key: 'l2', x: 30, y: 72, width: 6, height: 40, rx: 3, fill: c }),
+        ]);
+      }
+
+      const fmtNum = (v, digits = 1) => (Number.isFinite(Number(v)) ? Number(Number(v).toFixed(digits)).toString() : '—');
+      const fmtMoney = (v) => (Number.isFinite(Number(v)) ? `¥${fmtNum(v, 2)}` : '—');
+
+      function WeightDetail() {
+        const [days, setDays] = React.useState(30);
+        const { loading, data } = useJson(`${WEIGHT_URL}?local=1&days=${days}`);
+        const seg = h(Seg, {
+          value: days,
+          onChange: setDays,
+          options: [{ value: 7, label: '7 天' }, { value: 30, label: '30 天' }, { value: 90, label: '90 天' }],
+        });
+        const samples = Array.isArray(data?.samples) ? data.samples : [];
+        const points = samples
+          .filter((p) => p && typeof p.date === 'string' && Number.isFinite(p.weight_kg))
+          .map((p) => ({ date: p.date, weight_kg: p.weight_kg }));
+        if (loading && !data) {
+          return h('div', null, [seg, h('div', { key: 'l', className: 'lh-loading-line', style: { marginTop: 16 } })]);
+        }
+        if (points.length === 0) {
+          return h('div', null, [seg, h('div', { key: 'e', style: { ...S.empty, marginTop: 16 } }, '还没有体重记录')]);
+        }
+        const latest = samples[samples.length - 1];
+        const first = samples[0];
+        const delta = Number(latest.weight_kg) - Number(first.weight_kg);
+        const withComp = samples.filter((s) => Number.isFinite(s.fatRate) && Number.isFinite(s.muscleRate));
+        return h('div', null, [
+          seg,
+          h('div', { key: 'big', className: 'lh-big' }, [
+            h('span', { key: 'v', className: 'v num' }, fmtWeightValue(Number(latest.weight_kg))),
+            h('span', { key: 'u', className: 'u' }, 'kg'),
+            h('span', { key: 'd', className: 'd num' }, `${fmtMonthDay(latest.date)} · 比 ${days} 天前 ${delta >= 0 ? '+' : '−'}${fmtWeightValue(Math.abs(delta))}`),
+          ]),
+          h('div', { key: 'chart', style: { marginTop: 12 } }, h(WeightChart, { points })),
+          data?.hasBodyComp && withComp.length >= 2
+            ? h('div', { key: 'comp', className: 'lh-d-block' }, [
+              h('div', { key: 't', className: 'lh-d-title' }, '体成分'),
+              h('div', { key: 'c', className: 'lh-comp' }, [
+                h('div', { key: 'fat', className: 'c' }, [
+                  h('span', { key: 'k', className: 'k' }, '体脂率'),
+                  h('span', { key: 'v', className: 'v num' }, `${fmtNum(latest.fatRate)}%`),
+                  h(CompChart, { key: 'g', values: withComp.map((s) => Number(s.fatRate)) }),
+                ]),
+                h('div', { key: 'mus', className: 'c' }, [
+                  h('span', { key: 'k', className: 'k' }, '肌肉率'),
+                  h('span', { key: 'v', className: 'v num' }, `${fmtNum(latest.muscleRate)}%`),
+                  h(CompChart, { key: 'g', values: withComp.map((s) => Number(s.muscleRate)) }),
+                ]),
+              ]),
+            ])
+            : null,
+          h('div', { key: 'tbl', className: 'lh-d-block' }, [
+            h('div', { key: 't', className: 'lh-d-title' }, '测量明细'),
+            h('div', { key: 'w', className: 'lh-table-wrap' }, [
+              h('table', { key: 'tb', className: 'lh-table' }, [
+                h('thead', { key: 'h' }, h('tr', null, ['日期', '体重', '体脂', '肌肉', 'BMI']
+                  .map((c) => h('th', { key: c }, c)))),
+                h('tbody', { key: 'b' }, samples.slice(-10).reverse().map((s) => h('tr', { key: `${s.date}` }, [
+                  h('td', { key: 'd' }, fmtMonthDay(s.date)),
+                  h('td', { key: 'w', className: 'w num' }, fmtWeightValue(Number(s.weight_kg))),
+                  h('td', { key: 'f', className: 'num' }, Number.isFinite(s.fatRate) ? `${fmtNum(s.fatRate)}%` : '—'),
+                  h('td', { key: 'm', className: 'num' }, Number.isFinite(s.muscleRate) ? `${fmtNum(s.muscleRate)}%` : '—'),
+                  h('td', { key: 'i', className: 'num' }, Number.isFinite(s.bmi) ? fmtNum(s.bmi) : '—'),
+                ]))),
+              ]),
+              h(BodyGlyph, { key: 'g' }),
+            ]),
+          ]),
+        ]);
+      }
+
+      /* ---------------------------------------------------------- 记账（v1.2） */
+
+      /** 卡片：今日支出 + 本月结余，只有这两个数字（宪法第 1 条）。 */
+      function BooksBody(props) {
+        const data = props.data ?? null;
+        if (!data || data.ok === false) {
+          return h('div', { style: S.empty }, '读不到记账数据');
+        }
+        const kpi = data.kpi ?? {};
+        return h('div', {
+          key: 'w',
+          style: { display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', minHeight: 0 },
+        }, [
+          h('div', { key: 'top', style: { display: 'flex', alignItems: 'baseline', gap: 4 } }, [
+            h('span', {
+              key: 'v',
+              style: {
+                fontSize: T.fs.xl, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em',
+                fontVariantNumeric: 'tabular-nums',
+              },
+            }, fmtMoney(kpi.todayExpense)),
+            h('span', { key: 'u', style: { fontSize: T.fs.small, color: T.text2 } }, '今日支出'),
+          ]),
+          h('div', {
+            key: 'sub',
+            style: { fontSize: T.fs.small, color: T.text2, marginTop: T.sp.sm, fontVariantNumeric: 'tabular-nums' },
+          }, `本月结余 ${fmtMoney(kpi.balance)}`),
+        ]);
+      }
+
+      function Donut(props) {
+        const items = props.items ?? [];
+        const R = 56;
+        const C = 2 * Math.PI * R;
+        let offset = 0;
+        return h('svg', { className: 'lh-donut', viewBox: '0 0 148 148', 'aria-hidden': 'true' }, [
+          h('circle', {
+            key: 'bg', cx: 74, cy: 74, r: R, fill: 'none',
+            stroke: 'rgba(128,128,128,.10)', strokeWidth: 16,
+          }),
+          h('g', { key: 'g', transform: 'rotate(-90 74 74)' }, items.map((item, i) => {
+            const len = Math.max(0, (item.share ?? 0) * C);
+            const dash = Math.max(0, len - 2);
+            const seg = h('circle', {
+              key: item.name,
+              cx: 74, cy: 74, r: R, fill: 'none',
+              stroke: T.gray[i] ?? T.gray[T.gray.length - 1],
+              strokeWidth: 16,
+              strokeDasharray: `${dash.toFixed(2)} ${(C - dash).toFixed(2)}`,
+              strokeDashoffset: (-offset).toFixed(2),
+            });
+            offset += len;
+            return seg;
+          })),
+        ]);
+      }
+
+      function BooksDetail(props) {
+        const books = props.books ?? null;
+        if (!books || books.ok === false) {
+          return h('div', { style: { ...S.empty, marginTop: 16 } }, '读不到记账数据');
+        }
+        const kpi = books.kpi ?? {};
+        const cats = books.categories ?? [];
+        const daily = books.daily ?? [];
+        const weekMax = Math.max(1, ...daily.map((d) => Number(d.expense ?? 0)));
+        const today = daily.length ? daily[daily.length - 1].date : '';
+        return h('div', null, [
+          h('div', { key: 'kpi', className: 'lh-kpi' }, [
+            h('div', { key: 'e' }, [h('div', { className: 'k' }, '本月支出'), h('div', { className: 'v num' }, fmtMoney(kpi.monthExpense))]),
+            h('div', { key: 'i' }, [h('div', { className: 'k' }, '本月收入'), h('div', { className: 'v num' }, fmtMoney(kpi.monthIncome))]),
+            h('div', { key: 'b' }, [h('div', { className: 'k' }, '结余'), h('div', { className: 'v num' }, fmtMoney(kpi.balance))]),
+          ]),
+          h('div', { key: 'cats', className: 'lh-d-block' }, [
+            h('div', { key: 't', className: 'lh-d-title' }, '本月支出分类'),
+            h('div', { key: 'w', className: 'lh-donut-wrap' }, [
+              h(Donut, { key: 'd', items: cats }),
+              h('div', { key: 'l', className: 'lh-cats' }, cats.map((c, i) => h('div', { key: c.name, className: 'lh-cat' }, [
+                h('i', { key: 's', className: 'sw', style: { background: T.gray[i] ?? T.gray[4] } }),
+                h('span', { key: 'n', className: 'n' }, c.name),
+                h('span', { key: 'p', className: 'p num' }, `${Math.round((c.share ?? 0) * 100)}%`),
+                h('span', { key: 'a', className: 'a num' }, fmtMoney(c.total)),
+              ]))),
+            ]),
+          ]),
+          h('div', { key: 'week', className: 'lh-d-block' }, [
+            h('div', { key: 't', className: 'lh-d-title' }, '近 7 天'),
+            h('div', { key: 'w', className: 'lh-week' }, daily.map((d) => h('div', {
+              key: d.date, className: `b${d.date === today ? ' today' : ''}`,
+            }, [
+              h('i', { key: 'i', style: { height: `${Number(d.expense ?? 0) === 0 ? 2 : Math.max(6, (Number(d.expense) / weekMax) * 100)}%` } }),
+              h('span', { key: 'd' }, fmtMonthDay(d.date)),
+            ]))),
+          ]),
+          h('div', { key: 'recent', className: 'lh-d-block' }, [
+            h('div', { key: 't', className: 'lh-d-title' }, '最近 10 笔'),
+            (books.recent ?? []).map((r, i) => h('div', { key: `${r.at}-${i}`, className: 'lh-ledger' }, [
+              h('span', { key: 'n', className: 'n' }, [
+                r.note || r.category || '—',
+                h('span', { key: 'c', className: 'c', style: { marginLeft: 8 } }, r.category ?? ''),
+              ]),
+              h('span', {
+                key: 'a',
+                className: 'a num',
+                style: { color: r.type === 'expense' ? T.text : T.text2 },
+              }, `${r.type === 'expense' ? '−' : '+'}${fmtMoney(r.amount)}`),
+              h('span', { key: 't', className: 'c num', style: { textAlign: 'right' } },
+                String(r.at ?? '').slice(5, 16).replace('T', ' ')),
+            ])),
+          ]),
+        ]);
+      }
+
       /* ------------------------------------------------------------ 设置弹窗 */
 
+      /* ------------------------------------------------------------ 设置弹窗 */
+
+      /** 一行设置：左标签、右控件（行高统一 40px）。 */
+      function SettingRow(props) {
+        return h('div', {
+          style: {
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            gap: T.sp.lg, minHeight: 40,
+          },
+        }, [
+          h('span', { key: 'l', style: { fontSize: T.fs.small, color: T.text2, flex: 'none' } }, props.label),
+          h('div', {
+            key: 'c',
+            style: { display: 'flex', alignItems: 'center', gap: T.sp.sm, flex: '0 1 auto', minWidth: 0 },
+          }, props.children),
+        ]);
+      }
+
+      /** 开关：靠滑块位置 + 轨道明度表达开/关（不靠颜色，D35 的同一条纪律）。 */
+      function Switch(props) {
+        const on = Boolean(props.value);
+        return h('button', {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': on,
+          'aria-label': props.label,
+          onClick: () => props.onChange(!on),
+          style: {
+            width: 40, height: 24, borderRadius: 12, border: 'none', padding: 2, cursor: 'pointer',
+            background: on ? 'rgba(128,128,128,.55)' : 'rgba(128,128,128,.22)',
+            display: 'flex', alignItems: 'center', justifyContent: on ? 'flex-end' : 'flex-start',
+            transition: 'background .15s ease',
+          },
+        }, h('span', {
+          style: {
+            width: 20, height: 20, borderRadius: 10, display: 'block',
+            background: on ? T.text : 'rgba(128,128,128,.9)',
+            transition: 'transform .15s ease',
+          },
+        }));
+      }
+
+      /** 分段按钮：选项少、看得全（背景模式、天气小时数）。 */
+      function SegButtons(props) {
+        return h('div', { style: { display: 'flex', gap: T.sp.xs, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+          props.options.map(([value, label]) => h('button', {
+            key: String(value),
+            type: 'button',
+            onClick: () => props.onChange(value),
+            style: {
+              fontSize: T.fs.small, padding: '5px 12px', borderRadius: T.r.pill, border: 'none',
+              cursor: 'pointer', fontFamily: 'inherit',
+              background: props.value === value ? T.text : 'rgba(128,128,128,.16)',
+              color: props.value === value ? '#000' : T.text2,
+            },
+          }, label)));
+      }
+
+      /** 输入框：占满一行（路径/URL 都长）。 */
+      const settingsInput = {
+        width: '100%', boxSizing: 'border-box', padding: '8px 11px', fontSize: T.fs.small,
+        color: T.text, background: '#2c2c2e', border: 'none', borderRadius: T.r.sm, fontFamily: 'inherit',
+      };
+
+      function SettingField(props) {
+        return h('div', { style: { marginTop: T.sp.md, display: 'grid', gap: T.sp.sm } }, [
+          h('span', { key: 'l', style: { fontSize: T.fs.small, color: T.text2 } }, props.label),
+          h('input', {
+            key: 'i',
+            style: settingsInput,
+            value: props.value,
+            placeholder: props.placeholder,
+            onChange: (e) => props.onChange(e.target.value),
+          }),
+        ]);
+      }
+
+      /** 一组设置：卡片外壳 + 12.5px 组标题。 */
+      function SettingGroup(props) {
+        return h('div', {
+          style: {
+            background: 'rgba(128,128,128,.06)', borderRadius: T.r.card, padding: '16px 20px',
+            boxShadow: T.hair,
+          },
+        }, [
+          h('div', {
+            key: 't',
+            style: { fontSize: T.fs.small, fontWeight: 600, color: T.text2, letterSpacing: '.02em', marginBottom: T.sp.sm },
+          }, props.title),
+          props.children,
+        ]);
+      }
+
+      /**
+       * 设置（v1.2 重做）：四组 —— 外观 / 卡片 / 数据源 / 版本与更新。
+       * 纪律：开关只有标签不带解释文字；输入框用 placeholder 给例子；
+       * 只有「诊断」保留长文本，那是排错用的。
+       */
       function SettingsDialog(props) {
         const s = props.settings;
         const set = (patch) => props.onChange({ ...s, ...patch });
-        const field = { display: 'grid', gap: 8, marginBottom: 20, fontSize: 13.5 };
-        const input = {
-          width: '100%', boxSizing: 'border-box', padding: '8px 11px', fontSize: 13.5,
-          color: T.text, background: '#2c2c2e',
-          border: 'none', borderRadius: 10,
-        };
         const clock = props.clock ?? {};
         // 天气一句话状态：只保留「正常 / 用缓存 / 取不到」三态 + 时间，不做花哨展示。
-        // 目的：天气断线时你能自己看出「是刚刚抖了一下，还是已经断了几小时」，不用来问人。
         const wd = props.weatherDiag;
         const weatherLine = !wd ? '' : wd.cached
           ? `天气：${wd.failed ? '这次没取到，用的是上次的数据' : '正常'} · ${relTime(wd.cached.at)}更新`
           : `天气：取不到${wd.failed ? ` · ${relTime(wd.failed.at)}失败过` : '（还没成功过）'}`;
-        const pill = (active) => ({
-          fontSize: 12.5, padding: '6px 14px', borderRadius: 980, border: 'none', cursor: 'pointer',
-          background: active ? T.text : '#2c2c2e', color: active ? '#000' : T.text2,
-        });
+        const ledgers = props.books?.ledgers ?? [];
         return h('div', {
           style: {
             position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.55)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)',
           },
           onClick: props.onClose,
+        }, h('div', {
+          style: {
+            width: 560, maxWidth: '92vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column',
+            background: '#1c1c1e', color: T.text, borderRadius: T.r.pane,
+            boxShadow: T.hairHi, overflow: 'hidden',
+          },
+          onClick: (e) => e.stopPropagation(),
         }, [
+          // 头部固定：滚到底也能关
           h('div', {
+            key: 'h',
             style: {
-              width: 470, maxWidth: '92vw', maxHeight: '82vh', overflow: 'auto',
-              background: '#1c1c1e', color: T.text, borderRadius: 22, padding: 24,
-              border: '1px solid rgba(255,255,255,0.08)',
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              padding: '16px 20px 8px', flex: 'none',
             },
-            onClick: (e) => e.stopPropagation(),
           }, [
-            h('div', { key: 'h', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 22 } }, [
-              h('div', { key: 't', style: { fontSize: 19, fontWeight: 600 } }, '设置'),
-              h('button', { key: 'x', type: 'button', style: S.btn, onClick: props.onClose }, '完成'),
+            h('div', { key: 't', style: { fontSize: T.fs.mid, fontWeight: 600 } }, '设置'),
+            h('button', { key: 'x', type: 'button', className: 'lh-pane-x', onClick: props.onClose, 'aria-label': '关闭' }, '×'),
+          ]),
+          h('div', {
+            key: 'b',
+            style: {
+              flex: '1 1 auto', minHeight: 0, overflow: 'auto', padding: '0 20px 20px',
+              display: 'grid', gap: T.sp.xxl, alignContent: 'start',
+            },
+          }, [
+            /* ---------------- 外观 ---------------- */
+            h(SettingGroup, { key: 'look', title: '外观' }, [
+              h(SettingRow, { key: 'bg', label: '背景' },
+                h(SegButtons, {
+                  value: s.background,
+                  onChange: (v) => set({ background: v }),
+                  options: [['none', '无'], ['gradient', '渐变'], ['solid', '纯色'], ['image', '图片']],
+                })),
+              s.background === 'gradient'
+                ? h(SettingRow, { key: 'g', label: '渐变' },
+                  h(SegButtons, {
+                    value: s.gradient,
+                    onChange: (v) => set({ gradient: v }),
+                    options: [['aurora', '极光'], ['dusk', '暮色'], ['forest', '森林']],
+                  }))
+                : null,
+              s.background === 'solid'
+                ? h(SettingField, {
+                  key: 'sc', label: '纯色值', value: s.solidColor,
+                  placeholder: '#000000', onChange: (v) => set({ solidColor: v }),
+                })
+                : null,
+              s.background === 'image'
+                ? h(SettingField, {
+                  key: 'bi', label: '背景图片 URL', value: s.bgImage,
+                  placeholder: 'https://…', onChange: (v) => set({ bgImage: v }),
+                })
+                : null,
+              h(SettingRow, { key: 'wh', label: '天气小时数' },
+                h(SegButtons, {
+                  value: s.weatherHours,
+                  onChange: (v) => set({ weatherHours: v }),
+                  options: [4, 6, 8, 10, 12].map((n) => [n, String(n)]),
+                })),
             ]),
 
-            h('div', { key: 'loc', style: field }, [
-              h('div', { key: 'l', style: { color: T.text2 } }, '天气位置'),
-              h('div', { key: 'r', style: { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' } }, [
+            /* ---------------- 卡片 ---------------- */
+            h(SettingGroup, { key: 'cards', title: '卡片' }, [
+              h(SettingRow, { key: 'w', label: '体重' },
+                h(Switch, { value: weightOnOf(s), label: '体重卡', onChange: (v) => set({ weightOn: v }) })),
+              h(SettingRow, { key: 't', label: '任务' },
+                h(Switch, { value: s.tasksOn !== false, label: '任务卡', onChange: (v) => set({ tasksOn: v }) })),
+              h(SettingRow, { key: 'b', label: '记账' },
+                h(Switch, { value: s.booksOn !== false, label: '记账卡', onChange: (v) => set({ booksOn: v }) })),
+            ]),
+
+            /* ---------------- 数据源 ---------------- */
+            h(SettingGroup, { key: 'src', title: '数据源' }, [
+              h(SettingField, {
+                key: 'chat', label: '网页对话地址', value: s.chatUrl,
+                placeholder: 'https://chat.deepseek.com/', onChange: (v) => set({ chatUrl: v }),
+              }),
+              h(SettingField, {
+                key: 'books', label: '记账数据库', value: s.booksDbPath,
+                placeholder: 'D:\\beecount\\data\\beecount.db', onChange: (v) => set({ booksDbPath: v }),
+              }),
+              ledgers.length > 1
+                ? h(SettingRow, { key: 'ledger', label: '主账本' }, h('select', {
+                  value: s.booksLedgerId || ledgers[0].id,
+                  onChange: (e) => set({ booksLedgerId: e.target.value }),
+                  style: { ...settingsInput, width: 200 },
+                }, ledgers.map((l) => h('option', { key: l.id, value: l.id }, l.name))))
+                : null,
+              h(SettingRow, { key: 'loc', label: '天气位置' }, [
                 h('button', {
-                  key: 'g', type: 'button', style: pill(false),
+                  key: 'g',
+                  type: 'button',
                   onClick: () => {
                     if (!navigator.geolocation) { props.onLocateError('浏览器不支持定位'); return; }
                     navigator.geolocation.getCurrentPosition(
@@ -1409,123 +2138,72 @@ if (!window.__lifehudClientRegistered) {
                       { timeout: 8000 },
                     );
                   },
+                  style: {
+                    fontSize: T.fs.small, padding: '5px 12px', borderRadius: T.r.pill, border: 'none',
+                    cursor: 'pointer', background: 'rgba(128,128,128,.16)', color: T.text2,
+                  },
                 }, '使用我的位置'),
-                props.locationLat ? h('span', { key: 'c', style: S.dim }, `${props.locationLat.toFixed(2)}, ${props.locationLon.toFixed(2)}`) : null,
+                props.locationLat
+                  ? h('span', { key: 'c', style: S.dim }, `${props.locationLat.toFixed(2)}, ${props.locationLon.toFixed(2)}`)
+                  : null,
               ]),
-              props.locateError ? h('div', { key: 'e', style: { ...S.dim, color: '#ff453a' } }, props.locateError) : null,
+              props.locateError
+                ? h('div', { key: 'le', style: { ...S.dim, color: '#ff453a', marginTop: 6 } }, props.locateError)
+                : null,
             ]),
 
-            h('div', { key: 'bg', style: field }, [
-              h('div', { key: 'l', style: { color: T.text2 } }, '背景样式'),
-              h('div', { key: 'r', style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                [['none', '无'], ['gradient', '渐变'], ['solid', '纯色'], ['image', '图片 URL']].map(([v, label]) => h('button', {
-                  key: v, type: 'button', style: pill(s.background === v),
-                  onClick: () => set({ background: v }),
-                }, label))),
-            ]),
-
-            s.background === 'gradient' ? h('div', { key: 'g', style: field }, [
-              h('div', { key: 'r', style: { display: 'flex', gap: 8 } },
-                [['aurora', '极光'], ['dusk', '暮色'], ['forest', '森林']].map(([v, label]) => h('button', {
-                  key: v, type: 'button', style: pill(s.gradient === v),
-                  onClick: () => set({ gradient: v }),
-                }, label))),
-            ]) : null,
-
-            s.background === 'solid' ? h('div', { key: 'sc', style: field }, [
-              h('div', { key: 'l', style: { color: T.text2 } }, '纯色值'),
-              h('input', { key: 'i', style: input, value: s.solidColor, onChange: (e) => set({ solidColor: e.target.value }) }),
-            ]) : null,
-
-            s.background === 'image' ? h('div', { key: 'bi', style: field }, [
-              h('div', { key: 'l', style: { color: T.text2 } }, '背景图片 URL'),
-              h('input', { key: 'i', style: input, value: s.bgImage, placeholder: 'https://…', onChange: (e) => set({ bgImage: e.target.value }) }),
-            ]) : null,
-
-            h('div', { key: 'misc', style: field }, [
-              h('div', { key: 'wh', style: { display: 'flex', gap: 12, alignItems: 'center' } }, [
-                h('span', { key: 'l', style: { color: T.text2 } }, '天气显示小时数'),
-                h('select', {
-                  value: s.weatherHours,
-                  onChange: (e) => set({ weatherHours: Number(e.target.value) }),
-                  style: { ...input, width: 84 },
-                }, [4, 6, 8, 10, 12].map((n) => h('option', { key: n, value: n }, n))),
-              ]),
-              h('div', { key: 'wc', style: { display: 'flex', gap: 12, alignItems: 'center', marginTop: 10 } }, [
-                h('span', { key: 'l', style: { color: T.text2 } }, '体重卡'),
-                h('button', {
-                  key: 'b', type: 'button', style: pill(s.weightCard !== false),
-                  onClick: () => set({ weightCard: s.weightCard === false }),
-                }, s.weightCard !== false ? '显示' : '不显示'),
-              ]),
-              // 专注卡开关：和上面「体重卡」同一种写法（两个胶囊状态的按钮），
-              // 旧设置里没有这个键 → `!== false` 视为开，升级后默认就有专注卡。
-              // 文案故意说清楚「只管显示」：Host 侧的采集不受这个开关影响（停采是 1.2 的事），
-              // 隐私敏感的人不该被「关闭」两个字骗到。
-              h('div', { key: 'fc', style: { marginTop: 10 } }, [
-                h('div', { key: 'row', style: { display: 'flex', gap: 12, alignItems: 'center' } }, [
-                  h('span', { key: 'l', style: { color: T.text2 } }, '专注卡'),
-                  h('button', {
-                    key: 'b', type: 'button', style: pill(s.focusCapture !== false),
-                    onClick: () => set({ focusCapture: s.focusCapture === false }),
-                  }, s.focusCapture !== false ? '显示' : '隐藏'),
-                ]),
-                h('div', { key: 'hint', style: { ...S.dim, marginTop: 4 } }, '只影响这张卡是否显示，本机采集照常进行'),
-              ]),
-              h('div', { key: 'cu', style: { marginTop: 10 } }, [
-                h('div', { key: 'l', style: { color: T.text2, marginBottom: 6 } }, '网页对话地址'),
-                h('input', { key: 'i', style: input, value: s.chatUrl, onChange: (e) => set({ chatUrl: e.target.value }) }),
-              ]),
-            ]),
-
-            h('div', { key: 'update', style: { ...field, borderTop: `1px solid ${T.line}`, paddingTop: 18 } }, [
-              h('div', { key: 'l', style: { color: T.text2, marginBottom: 6 } }, '版本与更新'),
+            /* ---------------- 版本与更新 ---------------- */
+            h(SettingGroup, { key: 'about', title: '版本与更新' }, [
               h('div', { key: 'cur', style: { ...S.dim, lineHeight: 1.8 } },
                 `Host v${props.version || '未知'} · 页面 v${BUILD}`
                 + (props.version && props.version !== BUILD ? '（页面资源还是旧的，按 Ctrl+R 刷新）' : '')),
-              // 状态行：失败原因 / 有新版本 / 本地更新 / 已是最新 / 没查过，都由 Host 的字段决定，
-              // 页面不做二次推断（ahead 就是 ahead，不冒充「有新版本」）。
               h('div', { key: 'st', style: { ...S.dim, lineHeight: 1.8 } }, updateStatusText(props.update)),
               h('div', { key: 'ck', style: S.dim }, updateCheckedText(props.update)),
-              // Release 正文（有 Release 才有；没有就是空串，不占位）。
               props.update?.notes
                 ? h('div', {
                   key: 'notes',
-                  style: {
-                    ...S.dim, marginTop: 8, lineHeight: 1.65, whiteSpace: 'pre-wrap',
-                    maxHeight: 96, overflow: 'hidden',
-                  },
+                  style: { ...S.dim, marginTop: 8, lineHeight: 1.65, whiteSpace: 'pre-wrap', maxHeight: 96, overflow: 'hidden' },
                 }, props.update.notes)
                 : null,
               h('div', { key: 'acts', style: { display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' } }, [
                 h('button', {
-                  key: 'b', type: 'button',
-                  style: { ...pill(false), opacity: props.updateBusy ? 0.5 : 1, cursor: props.updateBusy ? 'default' : 'pointer' },
+                  key: 'b',
+                  type: 'button',
                   disabled: Boolean(props.updateBusy),
                   onClick: props.onCheckUpdate,
+                  style: {
+                    fontSize: T.fs.small, padding: '5px 12px', borderRadius: T.r.pill, border: 'none',
+                    cursor: props.updateBusy ? 'default' : 'pointer',
+                    background: 'rgba(128,128,128,.16)', color: T.text2,
+                    opacity: props.updateBusy ? 0.5 : 1,
+                  },
                 }, props.updateBusy ? '检查中…' : '检查更新'),
                 props.update?.hasUpdate
                   ? h('button', {
-                    key: 'o', type: 'button', style: pill(false),
+                    key: 'o',
+                    type: 'button',
                     onClick: () => { if (props.update?.url) window.open(props.update.url, '_blank', 'noopener'); },
+                    style: {
+                      fontSize: T.fs.small, padding: '5px 12px', borderRadius: T.r.pill, border: 'none',
+                      cursor: 'pointer', background: 'rgba(128,128,128,.16)', color: T.text2,
+                    },
                   }, '打开发布页 ↗')
                   : null,
               ]),
               h('div', { key: 'steps', style: { ...S.dim, lineHeight: 1.7, marginTop: 10 } },
                 '升级步骤：git pull → plugin_manager remove_bundle → install_bundle → 刷新页面（Host 代码必须重装才生效）'),
-            ]),
-
-            h('div', { key: 'diag', style: { ...field, borderTop: `1px solid ${T.line}`, paddingTop: 18 } }, [
-              h('div', { key: 'l', style: { color: T.text3, marginBottom: 6 } }, `诊断 · v${BUILD}`),
-              h('div', { key: 'b', style: { ...S.dim, lineHeight: 1.8 } },
-                `时段分界：${clock.boundsSource === 'nowtree' ? '读自 NowTree' : '默认值'} `
-                + `${clock.bounds?.morningStart ?? '-'}/${clock.bounds?.noonStart ?? '-'}/${clock.bounds?.eveningStart ?? '-'}`
-                + ` · 当前 ${clock.label ?? '-'} ${clock.range ?? ''}`),
-              h('div', { key: 'w', style: S.dim }, props.warnings?.length ? `⚠ ${props.warnings.join(' / ')}` : '数据源正常'),
-              weatherLine ? h('div', { key: 'wx', style: S.dim }, weatherLine) : null,
+              h('div', { key: 'diag', style: { marginTop: 14, borderTop: `1px solid ${T.line}`, paddingTop: 12 } }, [
+                h('div', { key: 'b', style: { ...S.dim, lineHeight: 1.8 } },
+                  `时段分界：${clock.boundsSource === 'nowtree' ? '读自 NowTree' : '默认值'} `
+                  + `${clock.bounds?.morningStart ?? '-'}/${clock.bounds?.noonStart ?? '-'}/${clock.bounds?.eveningStart ?? '-'}`
+                  + ` · 当前 ${clock.label ?? '-'} ${clock.range ?? ''}`),
+                h('div', { key: 'w', style: S.dim },
+                  props.warnings?.length ? `⚠ ${props.warnings.join(' / ')}` : '数据源正常'),
+                weatherLine ? h('div', { key: 'wx', style: S.dim }, weatherLine) : null,
+              ]),
             ]),
           ]),
-        ]);
+        ]));
       }
 
       /* ------------------------------------------------------------ 收件箱弹窗 */
@@ -1643,12 +2321,15 @@ if (!window.__lifehudClientRegistered) {
           const { loading, data, error, reload } = useHud();
           const [settings, setSettings] = React.useState(readSettings);
           const [showSettings, setShowSettings] = React.useState(false);
-          // 体重卡开关：关掉时既不渲染卡片、也不发 /weight 请求（hook 内部按 enabled 短路）
-          const weightOn = settings.weightCard !== false;
-          // 专注卡采集开关：关掉时卡片还在原位，但只说「已关闭」——
-          // 比整格消失更好懂（用户知道自己是关掉的，而不是坏了）。
-          const focusOn = settings.focusCapture !== false;
+          // 卡片开关（v1.2）：体重 / 任务 / 记账。专注、热力、天气、会话、倒计时常开。
+          const weightOn = weightOnOf(settings);
+          const tasksOn = settings.tasksOn !== false;
+          const booksOn = settings.booksOn !== false;
           const weight = useWeight(weightOn);
+          const { detail, open, close } = useDetailLayer();
+          // Host 读不到 localStorage：挂载时把记账相关设置推过去一次，
+          // 否则「填好路径 → 刷新页面」之后 Host 仍然以为没配（卡片一直降级）。
+          React.useEffect(() => { void syncHostSettings(readSettings()); }, []);
           const [locateError, setLocateError] = React.useState(null);
           const [toast, setToastText] = React.useState(null);
           const toastTimer = React.useRef(null);
@@ -1693,7 +2374,12 @@ if (!window.__lifehudClientRegistered) {
             }
           }, [updateBusy, say]);
 
-          const onChangeSettings = (value) => { setSettings(value); writeSettings(value); };
+          const onChangeSettings = (value) => {
+            setSettings(value);
+            writeSettings(value);
+            // 记账库路径/主账本/开关必须让 Host 也知道（读取库、组装 /hud 都在 Host 侧）。
+            void syncHostSettings(value);
+          };
 
           /**
            * 顶部「刷新」：一次动作同时刷新 HUD 快照与体重。
@@ -1773,7 +2459,7 @@ if (!window.__lifehudClientRegistered) {
 
           const weatherCard = h(Card, {
             key: 'weather',
-            wide: true,
+            span: [2, 1],
             style: {
               background: 'linear-gradient(135deg, #0b2545 0%, #123a63 55%, #1d5b8f 100%)',
               color: '#ffffff',
@@ -1782,7 +2468,7 @@ if (!window.__lifehudClientRegistered) {
             titleStyle: { color: '#9ec6ee' },
           }, h('div', { key: 'wcol', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
             weather
-              ? h('div', { key: 'wb', style: { display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'wrap', justifyContent: 'center', height: '100%' } }, [
+              ? h('div', { key: 'wb', style: { display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'wrap', justifyContent: 'center', flex: '1 1 auto', minHeight: 0 } }, [
                 // 左：大温度 + 一句话 +（断线时）数据时效；右：连续 8 小时（英雄卡是通栏，横向给足）
                 h('div', { key: 'left', style: { flex: '0 1 auto', minWidth: 0, maxWidth: 280 } }, [
                   h('div', { key: 'row', style: { display: 'flex', alignItems: 'baseline', gap: 10 } }, [
@@ -1813,8 +2499,9 @@ if (!window.__lifehudClientRegistered) {
               : h('div', { key: 'e', style: { ...S.empty, color: '#c9def5' } }, '天气取不到'),
           ]));
 
-          const tasksCard = h(Card, {
+          const tasksCard = tasksOn ? h(Card, {
             key: 'tasks',
+            span: [1, 1],
             title: '当前时段任务',
             // 右上角「+」：直接记一条到 NowTree 的 Inbox（v1.1.8，唯一的写入路径）。
             action: h('button', {
@@ -1856,43 +2543,36 @@ if (!window.__lifehudClientRegistered) {
             tasks.items.length > 5
               ? h('div', { key: 'm', style: S.more }, `余下 ${tasks.items.length - 5} 条`)
               : null,
-            // 刚记完一条 inbox 记录时，它不会出现在「当前时段」列表里（inbox 没有 time_slot），
-            // 所以这里给一行计数当下落反馈，否则用户会以为没写进去。
-            Number.isFinite(tasks.inboxCount) && tasks.inboxCount > 0
-              ? h('div', { key: 'ib', style: { ...S.more, marginTop: 4 } }, `NowTree 收件箱 ${tasks.inboxCount} 条`)
-              : null,
-          ]));
+            // v1.2：删掉「NowTree 收件箱 N 条」——它只是录入后的下落反馈，
+            // 而「+」成功后的 toast 已经在说同一件事（宪法第 1 条）。
+          ])) : null;
 
-          // 专注卡：三种状态 —— 关掉了 / 有数据 / 还没采到。
-          // 空态文案不再提 ActivityWatch：数据已改成本机自采集，那个名字对用户只是噪音。
-          // 「连续最长」（v1.1.8，原来叫「最长」）：同一应用连续使用最久的一段。
-          // 老口径是「单个窗口事件」，换个视频标题一变就断，于是 27 分钟连续看 B 站只报 10 分钟，
-          // 用户 2026-11-20 直接问「这是什么意思」——所以既改了口径，也把名字说全。
-          const focusCard = h(Card, { key: 'focus', title: '专注 · 最近 24 小时' },
-            focusOn
-              ? (focus?.available
-                ? h('div', { key: 'body', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
-                  h('div', { key: 'bars', style: { flex: '1 1 auto', minHeight: 0 } },
-                    h(BarRows, { items: focus.top, limit: 5 })),
-                  focus.longest?.app && focus.longest?.minutes > 0
-                    ? h('div', {
-                      key: 'longest',
-                      style: {
-                        ...S.dim, flex: 'none', marginTop: 8, overflow: 'hidden',
-                        textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                      },
-                      title: `同一应用连续使用最久的一段（中间切走不超过 1 分钟算连续，已扣掉离开时间）`
-                        + (focus.longest.title ? `\n${focus.longest.title}` : ''),
-                    }, `连续最长：${focus.longest.app} · ${fmtDuration(focus.longest.minutes)}`)
-                    : null,
-                ])
-                : h('div', { key: 'e', style: S.empty }, '还没有采集到数据'))
-              : h('div', { key: 'off', style: S.empty }, '已关闭'));
+          // 专注卡（v1.2 起常开、可点开详情）：
+          // 「连续最长」（v1.1.8，原来叫「最长」）= 同一应用连续使用最久的一段；
+          // 老口径是「单个窗口事件」，换个视频标题一变就断，于是 27 分钟连续看 B 站只报 10 分钟。
+          const focusCard = h(Card, { key: 'focus', span: [2, 1], title: '专注', onOpen: open('focus') },
+            focus?.available
+              ? h('div', { key: 'body', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
+                h('div', { key: 'bars', style: { flex: '1 1 auto', minHeight: 0 } },
+                  h(BarRows, { items: focus.top, limit: 5 })),
+                focus.longest?.app && focus.longest?.minutes > 0
+                  ? h('div', {
+                    key: 'longest',
+                    style: {
+                      ...S.dim, flex: 'none', marginTop: 8, overflow: 'hidden',
+                      textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    },
+                    title: `同一应用连续使用最久的一段（中间切走不超过 1 分钟算连续，已扣掉离开时间）`
+                      + (focus.longest.title ? `\n${focus.longest.title}` : ''),
+                  }, `连续最长：${focus.longest.app} · ${fmtDuration(focus.longest.minutes)}`)
+                  : null,
+              ])
+              : h('div', { key: 'e', style: S.empty }, '还没有采集到数据'));
 
-          const heatCard = h(Card, { key: 'heat', title: `${nowMonth}月活跃热力` },
+          const heatCard = h(Card, { key: 'heat', span: [1, 2], title: `${nowMonth}月活跃热力` },
             h(MonthHeat, { days: data?.heatmap ?? [] }));
 
-          const sessionsCard = h(Card, { key: 'sessions', title: '最近会话' },
+          const sessionsCard = h(Card, { key: 'sessions', span: [1, 1], title: '最近会话' },
             sessions.length === 0
               ? h('div', { key: 'e', style: S.empty }, '还没有会话')
               : h('div', { key: 'l', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
@@ -1903,7 +2583,6 @@ if (!window.__lifehudClientRegistered) {
                     borderTop: index === 0 ? 'none' : `1px solid ${T.line}`,
                     borderRadius: 0, padding: '6px 0',
                   },
-                  title: '点击打开',
                   onMouseEnter: (e) => { e.currentTarget.style.opacity = '0.65'; },
                   onMouseLeave: (e) => { e.currentTarget.style.opacity = '1'; },
                   onClick: () => openSession(s),
@@ -1911,31 +2590,56 @@ if (!window.__lifehudClientRegistered) {
                   s.running ? h(Spinner, { key: 'sp' }) : null,
                   h('span', {
                     key: 't',
-                    style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14 },
+                    style: {
+                      flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap', fontSize: 14,
+                    },
                   }, s.title),
                   h('span', { key: 'a', style: { ...S.dim, flex: 'none' } }, relTime(s.at)),
                 ]))));
 
-          const countdownCard = h(Card, { key: 'countdown', title: '倒计时' },
+          const countdownCard = h(Card, { key: 'countdown', span: [1, 1], title: '倒计时' },
             h(CountdownBody, { initial: data?.countdown ?? null }));
 
-          // 体重卡：第一行第 2 格（第一行更高更宽，曲线图读起来更舒服）；
-          // 关掉时返回 null，整格不占位（第一行自然回到 2 格）。
-          // cellStyle 只是「稍微宽一点点」（1 → 1.2 份），比天气卡窄、比任务卡宽。
+          // 体重卡：2 宽，可点开详情（详情走只读出口，不触发云端同步）。
+          // 关掉时返回 null，墙自动收拢、不留空位。
           const weightCard = weightOn
             ? h(Card, {
               key: 'weight',
+              span: [2, 1],
               title: '体重',
-              cellStyle: { flex: '1.2 1 0' },
+              onOpen: open('weight'),
             }, h(WeightBody, { data: weight.data, loading: weight.loading }))
             : null;
 
-          // 第一行：天气 + 体重 + 任务
-          // 第二行：专注 + 会话 + 倒计时 + 热力
-          const rows = h('div', { key: 'rows', className: 'lh-rows' }, [
-            h('div', { key: 'r1', className: 'lh-row lh-r1' }, [weatherCard, weightCard, tasksCard]),
-            h('div', { key: 'r2', className: 'lh-row lh-r2' }, [focusCard, sessionsCard, countdownCard, heatCard]),
-          ]);
+          // 记账卡（v1.2）：只读本机蜂记账的库，数据由 /hud 的 books 字段下发。
+          // 降级只影响这一张卡（一行「读不到记账数据」），页面其余照常。
+          const booksCard = booksOn
+            ? h(Card, {
+              key: 'books',
+              span: [2, 1],
+              title: '记账',
+              onOpen: open('books'),
+            }, h(BooksBody, { data: data?.books ?? null }))
+            : null;
+
+          // 4 列下的排布（dense 回填）：天气(2)+体重(2) / 专注(2)+记账(2) / 任务+会话+倒计时+热力
+          const wall = h('div', {
+            key: 'wall',
+            className: `lh-wall${detail ? ' is-blurred' : ''}`,
+            inert: detail ? '' : undefined,
+          }, [
+            weatherCard,
+            weightCard,
+            tasksCard,
+            focusCard,
+            booksCard,
+            sessionsCard,
+            countdownCard,
+            heatCard,
+          ].filter(Boolean));
+          // 容器查询的锚：@container 只能作用在容器的后代上
+          const wallBox = h('div', { key: 'wallbox', className: 'lh-wall-box' }, wall);
 
           return h('div', { style: { ...S.page, background: T.bg, ...backgroundStyle(settings) } }, [
             h('style', { key: 'css' }, CSS),
@@ -1959,17 +2663,27 @@ if (!window.__lifehudClientRegistered) {
               updateState?.hasUpdate && !updateState.stale
                 ? h('button', {
                   key: 'v', type: 'button',
-                  style: { ...S.tab, fontSize: 11, fontWeight: 600, marginLeft: 2 },
+                  style: { ...S.tab, fontSize: T.fs.small, fontWeight: 600 },
                   title: `有新版本 v${updateState.latest}，点击查看升级步骤`,
                   onClick: () => setShowSettings(true),
                 }, `v${BUILD} ↓ v${updateState.latest}`)
-                : h('span', { key: 'v', style: { fontSize: 11, color: T.text3, marginLeft: 2 }, title: '客户端构建版本' }, `v${BUILD}`),
+                : h('span', {
+                  key: 'v',
+                  style: { fontSize: T.fs.small, color: T.text2 },
+                  title: '客户端构建版本',
+                }, `v${BUILD}`),
             ]),
 
             error ? h('div', { key: 'err', style: S.err }, `数据源异常：${error}（显示上次缓存）`) : null,
             loading && !data
               ? h('div', { key: 'loading', style: S.empty }, '加载中…')
-              : rows,
+              : wallBox,
+
+            // 浮层必须挂在墙外面：墙加了 filter 之后会成为 fixed 后代的包含块。
+            h(DetailLayer, {
+              key: 'detail', detail, onClose: close,
+              booksUrl: booksUrlOf(settings), books: data?.books ?? null,
+            }),
 
             h(Toast, { key: 'toast', text: toast }),
             showInbox ? h(InboxDialog, {
@@ -1994,6 +2708,7 @@ if (!window.__lifehudClientRegistered) {
               update: updateState,
               updateBusy,
               onCheckUpdate: checkUpdate,
+              books: data?.books ?? null,
             }) : null,
           ]);
         };
@@ -2030,7 +2745,7 @@ if (!window.__lifehudClientRegistered) {
         } catch { /* ignore */ }
         try {
           // 体重预取：尊重 localStorage 里的开关（关了就不打 /weight）
-          if (readSettings().weightCard !== false) void fetchWeight();
+          if (weightOnOf(readSettings())) void fetchWeight();
         } catch { /* ignore */ }
         try {
           ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, createPage(ctx)));

@@ -3,7 +3,7 @@
  * 从 plugin/index.js 拆出（v1.1.2 评审 S3）。
  */
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -442,6 +442,11 @@ function openWeightDb(dbPath) {
       CREATE INDEX IF NOT EXISTS idx_weight_ts ON weight (ts DESC);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     `);
+    // 列保护（v1.2）：老库可能没有 raw_json（它是后加的列）。
+    // 这个函数是**读写打开**的，`SELECT raw_json` 在缺列时会直接抛 no such column，
+    // 而 /weight 的降级分支读不出任何点 —— 所以缺列就补上，别让它炸。
+    const cols = db.prepare('PRAGMA table_info(weight)').all().map((c) => String(c.name));
+    if (!cols.includes('raw_json')) db.exec('ALTER TABLE weight ADD COLUMN raw_json TEXT');
     return db;
   } catch (error) {
     throw new MiCloudError('local', `体重库打不开：${error instanceof Error ? error.message : String(error)}`);
@@ -514,24 +519,49 @@ function saveWeightRows(dbPath, rows) {
   }
 }
 
+/** raw_json → 体成分字段（解析失败一律 null；**已是百分数，不要再 ×100**）。 */
+function bodyCompOf(rawJson) {
+  if (!rawJson) return null;
+  let value;
+  try { value = JSON.parse(String(rawJson)); } catch { return null; }
+  if (!value || typeof value !== 'object') return null;
+  const num = (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  return {
+    fatRate: num(value.fatRate),
+    muscleRate: num(value.muscleRate),
+    waterRate: num(value.waterRate),
+    bmi: num(value.bmi),
+    height: num(value.height),
+  };
+}
+
 /**
  * 本地库 → 曲线点。口径是「最近**有数据的** 7 个测量日」：
  * 同一天多称几次只留最后一次，日期可以不连续。
  * 平均体重（v1.1.8）= 这 7 个点的算术平均，四舍五入到 2 位（与点值同精度）。
  * 它是「每天最后一次」的平均，不是「每次称重」的平均——同一天称 3 次不会被算 3 份权重。
+ * v1.2：点里附带体成分字段（详情页用；卡片只读 date/weight_kg，不受影响）。
  * @param {string} dbPath @returns {{points:object[],lastSyncAt:number|null,average:number|null}} local snapshot
  */
 function readWeightLocal(dbPath) {
   const db = openWeightDb(dbPath);
   try {
-    const rows = db.prepare('SELECT date, ts, weight_kg FROM weight ORDER BY ts DESC LIMIT 2000').all();
+    const rows = db.prepare('SELECT date, ts, weight_kg, raw_json FROM weight ORDER BY ts DESC LIMIT 2000').all();
     const points = [];
     const seen = new Set();
     for (const row of rows) {
       const date = String(row.date ?? '');
       if (!date || seen.has(date)) continue;
       seen.add(date);
-      points.push({ date, weight_kg: Number(row.weight_kg) });
+      const comp = bodyCompOf(row.raw_json);
+      points.push({
+        date,
+        weight_kg: Number(row.weight_kg),
+        ...(comp ?? {}),
+      });
       if (points.length >= WEIGHT_DAYS) break;
     }
     points.reverse(); // 升序：左旧右新
@@ -548,6 +578,73 @@ function readWeightLocal(dbPath) {
   } catch (error) {
     if (error instanceof MiCloudError) throw error;
     throw new MiCloudError('local', `体重读库失败：${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * 详情页专用的**只读**出口（v1.2 / D25）：
+ * 不打小米云、不写库、不建库，只按天去重后取最近 N 个测量日。
+ *
+ * 为什么不复用 readWeight：它一进来就 pullWeight + saveWeightRows，
+ * 于是每切一次 7/30/90 都是一次云端请求，还会被 10 分钟 TTL 反噬。
+ * @param {object} [config] @param {number} [days] 7 | 30 | 90（其余值回退 30）
+ * @returns {{ok:boolean,lastSyncAt:(string|null),hasBodyComp:boolean,samples:object[]}}
+ */
+export function readWeightLocalOnly(config = {}, days = 30) {
+  const want = Number(days);
+  const n = want === 7 || want === 30 || want === 90 ? want : 30;
+  const dbPath = weightDbPath(config);
+  const empty = { ok: true, lastSyncAt: null, hasBodyComp: false, samples: [] };
+  if (!dbPath || !existsSync(dbPath)) return empty;
+
+  let db;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 3000');
+  } catch {
+    return empty;
+  }
+  try {
+    // 老库可能没有 raw_json 列：只读句柄不能 ALTER，所以先看列再决定 SELECT 什么。
+    let hasRaw = false;
+    try {
+      hasRaw = db.prepare('PRAGMA table_info(weight)').all().some((c) => String(c.name) === 'raw_json');
+    } catch { /* 表结构读不出来就按"没有"处理 */ }
+    const rows = db.prepare(
+      `SELECT date, ts, weight_kg${hasRaw ? ', raw_json' : ''} FROM weight ORDER BY ts DESC LIMIT 4000`,
+    ).all();
+    const seen = new Set();
+    const picked = [];
+    for (const row of rows) {
+      const date = String(row.date ?? '');
+      if (!date || seen.has(date)) continue;
+      seen.add(date);
+      const comp = bodyCompOf(row.raw_json) ?? {};
+      picked.push({
+        date,
+        ts: Number(row.ts),
+        weight_kg: Number(row.weight_kg),
+        fatRate: comp.fatRate ?? null,
+        muscleRate: comp.muscleRate ?? null,
+        waterRate: comp.waterRate ?? null,
+        bmi: comp.bmi ?? null,
+        height: comp.height ?? null,
+      });
+      if (picked.length >= n) break;
+    }
+    picked.reverse();
+    let lastSyncAt = null;
+    try {
+      const meta = db.prepare('SELECT value FROM meta WHERE key = ?').get('lastSyncAt');
+      const at = Number(meta?.value);
+      if (Number.isFinite(at) && at > 0) lastSyncAt = new Date(at).toISOString();
+    } catch { /* 没有 meta 表也不影响曲线 */ }
+    const hasBodyComp = picked.filter((s) => s.fatRate !== null && s.muscleRate !== null).length >= 2;
+    return { ok: true, lastSyncAt, hasBodyComp, samples: picked };
+  } catch {
+    return empty;
   } finally {
     db.close();
   }

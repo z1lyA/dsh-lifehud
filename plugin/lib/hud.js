@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readOwnActivity, emptyActivity } from './activity.js';
 import { captureStatus, captureWarnings } from './capture.js';
+import { createBooksSource } from './books.js';
 import { countInboxTasks } from './inbox.js';
 import { readSettingsFile } from './settings.js';
 import { pluginVersion } from './update.js';
@@ -184,6 +185,17 @@ export function weatherStatus() {
 }
 
 /**
+ * 记账通道（v1.2）：进程内唯一。TTL 5 分钟 + 失败冷却 2 分钟 + 单飞，
+ * 失败只让 `books` 字段变旧，其他字段一个都不受影响（D38）。
+ */
+let booksSource = null;
+/** @returns {ReturnType<typeof createBooksSource>} */
+function booksChannel() {
+  if (!booksSource) booksSource = createBooksSource();
+  return booksSource;
+}
+
+/**
  * Session ids that still have a log directory under $DSH_HOME/sessions/<cwd>/<id>/.
  *
  * The projection cache outlives a deleted session, so filtering by cache alone
@@ -300,6 +312,14 @@ export async function buildHud(config = {}, runtime = {}, options = {}) {
       .map((s) => ({ ...s, running: runtime.isRunning ? runtime.isRunning(s.id) : false }))),
   ]);
 
+  // 记账（v1.2）：只读本机蜂记账的 SQLite，不发网络。
+  // 设置里没填路径 / 关掉这张卡 / 库读不出来都只是 books 降级，绝不影响 /hud 其余部分。
+  const books = await booksChannel().read({
+    enabled: settings.booksOn !== false,
+    dbPath: String(settings.booksDbPath ?? ''),
+    ledgerId: String(settings.booksLedgerId ?? ''),
+  }).catch(() => null);
+
   let tasks = [];
   // 收件箱计数（v1.1.8）：任务卡右上角刚记完一条，卡片底部要能立刻看到「收件箱 N 条」——
   // inbox 记录没有 time_slot，不会出现在「当前时段」列表里，没有这行就等于什么都没发生。
@@ -339,6 +359,10 @@ export async function buildHud(config = {}, runtime = {}, options = {}) {
     // 采集器自己的状态（是否在跑 / 收到多少样本 / 最后一次错误），
     // 给页面诊断区用。只加字段，不改既有契约。
     capture: captureStatus(),
+    // 记账卡（v1.2）：只读本机蜂记账库的快照。ok:false 时 reason 说明原因
+    // （no-path / missing / schema / locked / error / off），卡片只显示一行降级文案。
+    books,
+    booksDiag: booksChannel().peek(),
     // 天气这层自己的状态（是否有缓存 / 上次失败时间 / 超时与冷却的生效值）。
     // 存在的意义：`remove → install` 不保证重新求值 lib/*.js（见 AGENTS §6），
     // 而 `version` 从 package.json 读、不吃这个亏；于是「进程里跑的是哪一版 hud.js」
@@ -350,4 +374,9 @@ export async function buildHud(config = {}, runtime = {}, options = {}) {
 /** 位置变了 / 设置更新后让天气下次重新拉（顺带取消旧坐标的补拉待办）。 */
 export function clearWeatherCache() {
   weatherChannel().clear();
+}
+
+/** 记账设置（库路径 / 主账本）变了 → 下次 /hud 重新读库。 */
+export function clearBooksCache() {
+  booksChannel().clear();
 }

@@ -21,9 +21,10 @@ import { readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildHud, clearWeatherCache, nowtreeDbPath, readWeather } from './lib/hud.js';
+import { buildHud, clearWeatherCache, clearBooksCache, nowtreeDbPath, readWeather } from './lib/hud.js';
 import { addInboxTask, countInboxTasks, InboxError } from './lib/inbox.js';
-import { readWeight, WEIGHT_TTL_MS } from './lib/weight.js';
+import { readWeight, readWeightLocalOnly, WEIGHT_TTL_MS } from './lib/weight.js';
+import { readFocusDetail } from './lib/focus-detail.js';
 import { readUpdate } from './lib/update.js';
 import { importHistory, noteCapture, startCollector } from './lib/capture.js';
 import { mergeSettingsFile, readSettingsFile } from './lib/settings.js';
@@ -37,6 +38,7 @@ const HUD_PATH = `${API_PREFIX}/hud`;
 const WEIGHT_PATH = `${API_PREFIX}/weight`;
 const COUNTDOWN_PATH = `${API_PREFIX}/countdown`;
 const INBOX_PATH = `${API_PREFIX}/inbox`;
+const FOCUS_PATH = `${API_PREFIX}/focus`;
 const SETTINGS_PATH = `${API_PREFIX}/settings`;
 const SESSION_EXISTS_PATH = `${API_PREFIX}/session-exists`;
 const UPDATE_PATH = `${API_PREFIX}/update`;
@@ -251,9 +253,19 @@ function applyInner(ctx, config) {
         if (req.method === 'POST') {
           try {
             const parsed = JSON.parse(await readTextBody(req));
+            const before = readSettingsFile(dataDir);
             const merged = mergeSettingsFile(dataDir, parsed?.settings ?? parsed ?? {});
-            // Location changed → drop the weather cache so the next read refetches.
-            clearWeatherCache();
+            // 位置变了才丢天气缓存：以前任何一次设置保存（包括记账路径、开关）都会
+            // 清掉天气缓存，然后下一次 /hud 白打一次网络。
+            const moved = Number(before.latitude) !== Number(merged.latitude)
+              || Number(before.longitude) !== Number(merged.longitude);
+            if (moved) clearWeatherCache();
+            // 记账的库路径 / 主账本 / 开关变了 → 下次 /hud 重新读库
+            if (before.booksDbPath !== merged.booksDbPath
+              || before.booksLedgerId !== merged.booksLedgerId
+              || before.booksOn !== merged.booksOn) {
+              clearBooksCache();
+            }
             sendJson(res, 200, { ok: true, settings: merged });
           } catch (error) {
             sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -299,9 +311,19 @@ function applyInner(ctx, config) {
           return;
         }
         let force = false;
+        let local = false;
+        let days = 30;
         try {
-          force = new URL(String(req.url ?? ''), 'http://127.0.0.1').searchParams.get('force') === '1';
+          const params = new URL(String(req.url ?? ''), 'http://127.0.0.1').searchParams;
+          force = params.get('force') === '1';
+          local = params.get('local') === '1';
+          days = Number(params.get('days') ?? 30);
         } catch { /* 非法 URL 就当普通请求 */ }
+        // v1.2：详情页走只读出口 —— 不打云、不写库（否则每切一次 7/30/90 都是一次云端请求）。
+        if (local) {
+          sendJson(res, 200, readWeightLocalOnly(weightConfig, days));
+          return;
+        }
         readWeight(weightConfig, { force })
           .then((snapshot) => sendJson(res, 200, snapshot))
           .catch((error) => sendJson(res, 500, {
@@ -364,12 +386,40 @@ function applyInner(ctx, config) {
           }));
       };
 
+      // 专注详情（v1.2）：只读本地采集库，按日历日聚合（今天 / 近 7 天）。
+      const focusHandler = (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { ok: false, error: 'GET required' });
+          return;
+        }
+        if (!isLocalPeer(req)) {
+          sendJson(res, 403, { ok: false, error: 'local access only' });
+          return;
+        }
+        let range = 'today';
+        try {
+          const raw = new URL(String(req.url ?? ''), 'http://127.0.0.1').searchParams.get('range');
+          range = raw === '7d' ? '7d' : 'today';
+        } catch { /* 非法 URL 回退 today */ }
+        try {
+          const aliases = readSettingsFile(dataDir).appAliases ?? config.appAliases ?? {};
+          sendJson(res, 200, readFocusDetail({ ...config, dataDir }, range, aliases));
+        } catch (error) {
+          sendJson(res, 500, {
+            ok: false,
+            error: 'focus detail failed',
+            detail: error instanceof Error ? error.message : String(error),
+          });
+        }
+      };
+
       const d1 = web.webServer.register({ kind: 'exact', path: HUD_PATH, handler: hudHandler });
       const d2 = web.webServer.register({ kind: 'exact', path: COUNTDOWN_PATH, handler: countdownHandler });
       const d3 = web.webServer.register({ kind: 'exact', path: SETTINGS_PATH, handler: settingsHandler });
       const d5 = web.webServer.register({ kind: 'exact', path: WEIGHT_PATH, handler: weightHandler });
       const d6 = web.webServer.register({ kind: 'exact', path: UPDATE_PATH, handler: updateHandler });
       const d7 = web.webServer.register({ kind: 'exact', path: INBOX_PATH, handler: inboxHandler });
+      const d8 = web.webServer.register({ kind: 'exact', path: FOCUS_PATH, handler: focusHandler });
 
       // Cheap existence check so the page can refuse to navigate to a session whose
       // projection cache is gone (deleted session) instead of failing silently.
@@ -422,6 +472,7 @@ function applyInner(ctx, config) {
         try { d5(); } catch { /* disposed */ }
         try { d6(); } catch { /* disposed */ }
         try { d7(); } catch { /* disposed */ }
+        try { d8(); } catch { /* disposed */ }
       };
     }, 'lifehud: http routes');
   });
@@ -431,7 +482,9 @@ function applyInner(ctx, config) {
 // 兼容既有探针 / 外部调用：实现搬到 lib/ 后仍从入口再导出一次。
 export { readOwnActivity } from './lib/activity.js';
 export { openCaptureDb, appendSample, flushCapture, captureStatus, startCollector, importHistory } from './lib/capture.js';
-export { readWeight } from './lib/weight.js';
+export { readWeight, readWeightLocalOnly } from './lib/weight.js';
+export { readFocusDetail } from './lib/focus-detail.js';
+export { readBooks, createBooksSource, periodOf } from './lib/books.js';
 export {
   configureCountdown, countdownStatus, countdownStart, countdownPause, countdownResume,
   countdownCancel, disposeCountdown, setCountdownNotifier, shiftCountdownForTest,
