@@ -529,14 +529,11 @@ if (!window.__lifehudClientRegistered) {
           'border-radius:22px;overflow:hidden;cursor:pointer;' +
           'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.22),0 10px 30px -14px rgba(0,0,0,.35);' +
           'transition:transform .2s cubic-bezier(.2,.8,.3,1),box-shadow .2s cubic-bezier(.2,.8,.3,1)}',
-        /* 卡片占格：墙 ≥1000 就用 4×2（8 张一样大）；
-           更窄才退回「2 大 + 3 + 3」。
-           阈值按 **CSS 像素**算：1920 屏 + 125% 缩放的墙只有 ~1096px，
-           所以别写成 1200（那样 4×2 永远不会生效）。 */
+        /* 卡片占格（固定 2+3+3，用户 2026-12-04 拍板）：
+           首行天气/体重各占 6（两张主卡），底下两行各 3 张、每张 4 格 → 12 格整除，整行铺满、没有洞。
+           不要再加「宽屏 4×2」那套：span 由人定、按容器宽度切列数，是这类 bendo 布局的通行做法。 */
         '.lh-cell.u3{grid-column:span 4}',
         '.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 6}',
-        '@container (min-width:1000px){' +
-          '.lh-cell.u3,.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 3}}',
         /* 窄屏：12 格 → 6 格（每行 2 张），前两张占满 */
         '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(6,minmax(0,1fr))}' +
           '.lh-cell.u3,.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 3}' +
