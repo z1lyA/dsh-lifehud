@@ -529,11 +529,13 @@ if (!window.__lifehudClientRegistered) {
           'border-radius:22px;overflow:hidden;cursor:pointer;' +
           'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.22),0 10px 30px -14px rgba(0,0,0,.35);' +
           'transition:transform .2s cubic-bezier(.2,.8,.3,1),box-shadow .2s cubic-bezier(.2,.8,.3,1)}',
-        /* 卡片占格：宽屏（墙 ≥1200）8 张一样大，4×2；
-           窄一点就退回「2 大 + 3 + 3」（前两张各占一半，其余三张一行）。 */
+        /* 卡片占格：墙 ≥1000 就用 4×2（8 张一样大）；
+           更窄才退回「2 大 + 3 + 3」。
+           阈值按 **CSS 像素**算：1920 屏 + 125% 缩放的墙只有 ~1096px，
+           所以别写成 1200（那样 4×2 永远不会生效）。 */
         '.lh-cell.u3{grid-column:span 4}',
         '.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 6}',
-        '@container (min-width:1200px){' +
+        '@container (min-width:1000px){' +
           '.lh-cell.u3,.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 3}}',
         /* 窄屏：12 格 → 6 格（每行 2 张），前两张占满 */
         '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(6,minmax(0,1fr))}' +
@@ -2655,7 +2657,7 @@ if (!window.__lifehudClientRegistered) {
             focus?.available
               ? h('div', { key: 'body', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
                 h('div', { key: 'bars', style: { flex: '1 1 auto', minHeight: 0 } },
-                  h(BarRows, { items: focus.top, limit: 5 })),
+                  h(BarRows, { items: focus.top, limit: 4 })),
                 focus.longest?.app && focus.longest?.minutes > 0
                   ? h('div', {
                     key: 'longest',

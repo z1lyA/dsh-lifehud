@@ -70,8 +70,8 @@ const HUD = {
   ],
   focus: {
     available: true, window: '24h', trackingMinutes: 132,
-    top: [{ app: 'VS Code', minutes: 74 }, { app: 'Edge', minutes: 31 }],
-    longest: { app: 'VS Code', title: 'x.js', minutes: 61 },
+    top: Array.from({ length: 6 }, (_, i) => ({ app: `卡片应用${i}`, minutes: 60 - i * 5 })),
+    longest: { app: '卡片应用0', title: 'x.js', minutes: 61 },
   },
   heatmap: [{ d: dayKey(0), m: 42 }, { d: dayKey(1), m: 0 }],
   idle: { window: '24h', levels: [] },
@@ -371,6 +371,14 @@ await check('卡片里的数字/文案都渲染出来了', () => {
   textHas('连续最长');
   textHas('任务 0');
   return 'ok';
+});
+
+await check('专注卡只画 4 条（第 5、6 条留给详情）', () => {
+  for (const i of [0, 1, 2, 3]) textHas(`卡片应用${i}`);
+  for (const i of [4, 5]) {
+    assert(!TEXT.some((t) => t.includes(`卡片应用${i}`)), `卡片不该出现「卡片应用${i}」`);
+  }
+  return '4 条';
 });
 
 await check('v1.2 删掉的文案确实不在了', () => {
