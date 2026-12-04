@@ -514,27 +514,33 @@ if (!window.__lifehudClientRegistered) {
         '@keyframes lifehud-toast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}',
 
         /* ---------------- 卡片墙（v1.2）：12 格栅格 + 行高均分（一屏塞满） ----------------
-         * 第一行 6+6（天气/体重），底下两行各 4+4+4（专注/记账/任务、会话/倒计时/热力）。
-         * 行高用 minmax(170px,1fr) + align-content:stretch：把可视高度均分成 3 行，
-         * 所以 8 张卡永远不出现滚动条；窗口矮到装不下 170 的地板时才回退成滚动。
+         * 宽屏（墙 ≥1200）：8 张卡一样大，4×2 —— 节奏最整齐；
+         * 窄一点：退回「2 大 + 3 + 3」（天气/体重各半，底下两行各三张）。
+         * 行高用 minmax(170px,1fr) + align-content:stretch：把可视高度均分，不出现滚动条；
+         * 窗口矮到装不下 170 的地板时才回退成滚动。
          * 容器查询的锚必须是墙**外面**那一层（@container 只能作用于容器的后代）。 */
         '.lh-wall-box{container-type:inline-size;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}',
         '.lh-wall{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;' +
           'grid-auto-flow:row dense;grid-auto-rows:minmax(170px,1fr);align-content:stretch;' +
           'flex:1 1 auto;min-height:0;width:100%;padding:2px;overflow:auto;overscroll-behavior:contain}',
-        /* 窄屏：12 格 → 6 格（每行 2 张），第一行那两张占满 */
-        '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(6,minmax(0,1fr))}' +
-          '.lh-cell{grid-column:span 3}.lh-cell.u6{grid-column:span 6}}',
-        '@container (max-width:420px){.lh-wall{grid-template-columns:1fr}' +
-          '.lh-cell,.lh-cell.u6{grid-column:1/-1 !important;grid-row:auto !important}}',
         /* 卡片：外壳只负责圆角/描边/hover。内部一律 flex 纵向流 —— block 会让换行内容的
            max-content 被低估，行高不够就从底下把内容裁掉。 */
         '.lh-cell{position:relative;display:flex;flex-direction:column;min-height:170px;' +
           'border-radius:22px;overflow:hidden;cursor:pointer;' +
           'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.22),0 10px 30px -14px rgba(0,0,0,.35);' +
           'transition:transform .2s cubic-bezier(.2,.8,.3,1),box-shadow .2s cubic-bezier(.2,.8,.3,1)}',
-        '.lh-cell.u6{grid-column:span 6}',
-        '.lh-cell.u4{grid-column:span 4}',
+        /* 卡片占格：宽屏（墙 ≥1200）8 张一样大，4×2；
+           窄一点就退回「2 大 + 3 + 3」（前两张各占一半，其余三张一行）。 */
+        '.lh-cell.u3{grid-column:span 4}',
+        '.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 6}',
+        '@container (min-width:1200px){' +
+          '.lh-cell.u3,.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 3}}',
+        /* 窄屏：12 格 → 6 格（每行 2 张），前两张占满 */
+        '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(6,minmax(0,1fr))}' +
+          '.lh-cell.u3,.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 3}' +
+          '.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:span 6}}',
+        '@container (max-width:420px){.lh-wall{grid-template-columns:1fr}' +
+          '.lh-cell,.lh-cell.u3,.lh-cell.u3:nth-child(1),.lh-cell.u3:nth-child(2){grid-column:1/-1 !important;grid-row:auto !important}}',
         '@media (hover:hover) and (pointer:fine){' +
           '.lh-cell:hover{transform:translateY(-3px);' +
           'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.32),0 22px 48px -18px rgba(0,0,0,.45)}}',
@@ -638,19 +644,20 @@ if (!window.__lifehudClientRegistered) {
           'animation:lh-load 1.1s ease-in-out infinite}',
         '@keyframes lh-load{0%{transform:scaleX(.05)}50%{transform:scaleX(.7)}100%{transform:scaleX(.05)}}',
 
-        // 热力格子铺满卡片：行高等分，格子随卡片变大（不再只堆在顶部）
-        '.lh-heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:4px;height:100%}',
+        // 热力：7×5 的格子保持近似正方形（宽格子会变成"色块条"），整体居中
+        '.lh-heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));' +
+          'gap:4px;height:100%;aspect-ratio:7/5;width:auto;max-width:100%;margin:0 auto;align-self:center}',
         '.lh-heat-cell{border-radius:6px;background:currentColor;min-height:6px}',
         // 倒计时卡：键帽（预设按钮）的手感 + 到点那一下的轻微脉冲
         '@keyframes lifehud-cd-pop{0%{transform:scale(1)}45%{transform:scale(1.035)}100%{transform:scale(1)}}',
         '.lh-cd-key{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;',
         'border:none;border-radius:12px;background:rgba(128,128,128,.13);color:currentColor;cursor:pointer;',
-        'padding:6px 0;transition:background .15s ease,transform .12s ease}',
+        'padding:4px 0;transition:background .15s ease,transform .12s ease}',
         '.lh-cd-key:hover{background:rgba(128,128,128,.22)}',
         '.lh-cd-key:active{transform:scale(.96)}',
         '.lh-cd-key:disabled{opacity:.45;cursor:default}',
-        '.lh-cd-key strong{font-size:18px;font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
-        '.lh-cd-key span{font-size:10.5px;opacity:.55;letter-spacing:.02em}',
+        '.lh-cd-key strong{font-size:16px;font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+        '.lh-cd-key span{font-size:10px;opacity:.55;letter-spacing:.02em}',
         '.lh-cd-link{border:none;background:none;color:currentColor;opacity:.55;font-size:12px;cursor:pointer;padding:4px 2px;transition:opacity .15s ease}',
         '.lh-cd-link:hover{opacity:.9}',
         '.lh-cd-link:disabled{opacity:.3;cursor:default}',
@@ -659,6 +666,10 @@ if (!window.__lifehudClientRegistered) {
         '.lh-cd-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:8px}',
         // 数字块在剩余空间里垂直居中（卡片高时不再顶在上沿）
         '.lh-cd-stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center}',
+        // 记账卡：近 7 天迷你柱（灰阶，今天亮一档）
+        '.lh-books-week{display:flex;align-items:flex-end;gap:4px;height:34px;flex:none}',
+        '.lh-books-week i{flex:1;background:currentColor;opacity:.28;border-radius:2px 2px 0 0}',
+        '.lh-books-week i.today{opacity:.55}',
       ].join('');
 
       /* ------------------------------------------------------ 详情层（v1.2） */
@@ -760,7 +771,7 @@ if (!window.__lifehudClientRegistered) {
         // `action`（v1.1.8）：标题右侧的卡片级操作，目前只有任务卡的「+」（记一条到收件箱）。
         // 做成标题行的右端，而不是浮在卡片角上，这样标题与按钮共用一条基线，换字号也不会错位。
         // `units`：在 12 格栅格里占几格（6 = 半行，4 = 一行三张）。
-        const units = props.units ?? 4;
+        const units = props.units ?? 3;
         const clickable = typeof props.onOpen === 'function';
         const head = props.title || props.action
           ? h('div', {
@@ -1581,7 +1592,7 @@ if (!window.__lifehudClientRegistered) {
             h('div', {
               key: 'foot',
               title: '到点会弹 Windows 系统通知；单次最多 24 小时',
-              style: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 10, flex: 'none' },
+              style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6, flex: 'none' },
             }, [
               // v1.2：删掉「最多 24 小时」这行可见文字（tooltip 保留在整行上）。
               // 每次进自定义都从 00:00:00 起（不沿用上一次的设定，2026-11-19 用户要求）
@@ -1602,7 +1613,7 @@ if (!window.__lifehudClientRegistered) {
               bigNumber('00:00', '#ff453a'),
               h('div', { key: 't', style: { fontSize: 11.5, color: T.text2, marginTop: 8 } }, `${hhmm(st.finishedAt)} 结束`),
             ]),
-            h('div', { key: 'act', style: { display: 'flex', alignItems: 'center', gap: 14, marginTop: 10 } }, [
+            h('div', { key: 'act', style: { display: 'flex', alignItems: 'center', gap: 14, marginTop: 6 } }, [
               primary('再来一次', () => post('start', st.totalMs)),
               // 结束后也要能回到「重新设一段」，否则只剩再来一次这一条路
               ghost('完成', () => post('cancel')),
@@ -1860,9 +1871,12 @@ if (!window.__lifehudClientRegistered) {
           return h('div', { style: S.empty }, '读不到记账数据');
         }
         const kpi = data.kpi ?? {};
+        // 近 7 天迷你柱：把卡片的右半边填上（原来只有两个数，一片空白）
+        const daily = Array.isArray(data.daily) ? data.daily : [];
+        const weekMax = Math.max(1, ...daily.map((d) => Number(d.expense ?? 0)));
         return h('div', {
           key: 'w',
-          style: { display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', minHeight: 0 },
+          style: { display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 10, height: '100%', minHeight: 0 },
         }, [
           h('div', { key: 'top', style: { display: 'flex', alignItems: 'baseline', gap: 4 } }, [
             h('span', {
@@ -1876,8 +1890,19 @@ if (!window.__lifehudClientRegistered) {
           ]),
           h('div', {
             key: 'sub',
-            style: { fontSize: T.fs.small, color: T.text2, marginTop: T.sp.sm, fontVariantNumeric: 'tabular-nums' },
+            style: { fontSize: T.fs.small, color: T.text2, marginTop: T.sp.xs, fontVariantNumeric: 'tabular-nums' },
           }, `本月结余 ${fmtMoney(kpi.balance)}`),
+          daily.length > 0
+            ? h('div', { key: 'wk', className: 'lh-books-week', title: '近 7 天支出' }, daily.map((d, i) => h('i', {
+              key: d.date,
+              className: i === daily.length - 1 ? 'today' : undefined,
+              title: `${fmtMonthDay(d.date)} · ${fmtMoney(d.expense)}`,
+              style: {
+                display: 'block',
+                height: `${Number(d.expense ?? 0) === 0 ? 2 : Math.max(6, (Number(d.expense) / weekMax) * 100)}%`,
+              },
+            })))
+            : null,
         ]);
       }
 
@@ -2535,7 +2560,7 @@ if (!window.__lifehudClientRegistered) {
 
           const weatherCard = h(Card, {
             key: 'weather',
-            units: 6,
+            units: 3,
             style: {
               background: 'linear-gradient(135deg, #0b2545 0%, #123a63 55%, #1d5b8f 100%)',
               color: '#ffffff',
@@ -2544,9 +2569,9 @@ if (!window.__lifehudClientRegistered) {
             titleStyle: { color: '#9ec6ee' },
           }, h('div', { key: 'wcol', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
             weather
-              ? h('div', { key: 'wb', style: { display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'nowrap', justifyContent: 'center', flex: '1 1 auto', minHeight: 0 } }, [
-                // 左：大温度 + 一句话 +（断线时）数据时效；右：连续 8 小时（英雄卡是通栏，横向给足）
-                h('div', { key: 'left', style: { flex: '0 1 auto', minWidth: 0, maxWidth: 280 } }, [
+              ? h('div', { key: 'wb', style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 12, justifyContent: 'center', flex: '1 1 auto', minHeight: 0 } }, [
+                // 上：大温度 + 一句话 +（断线时）数据时效；下：连续 8 小时（竖排，窄卡也不挤）
+                h('div', { key: 'left', style: { flex: '0 0 auto', minWidth: 0 } }, [
                   h('div', { key: 'row', style: { display: 'flex', alignItems: 'baseline', gap: 10 } }, [
                     h(WeatherIcon, { key: 'i', kind: weather.nowIcon ?? 'cloud', size: 26 }),
                     h('div', { key: 'n', style: { fontSize: 38, fontWeight: 600, letterSpacing: '-0.04em', lineHeight: 1 } }, `${Math.round(weather.now)}`),
@@ -2566,7 +2591,7 @@ if (!window.__lifehudClientRegistered) {
                     }, weatherNote.text)
                     : null,
                 ]),
-                h('div', { key: 'right', style: { flex: '1 1 380px', minWidth: 0 } },
+                h('div', { key: 'right', style: { flex: '0 0 auto', minWidth: 0 } },
                   h(HourlyStrip, {
                     key: 'hs', hourly: weather.hourly, nowIndex: weather.nowIndex, count: settings.weatherHours,
                     stale: weatherStale,
@@ -2575,9 +2600,9 @@ if (!window.__lifehudClientRegistered) {
               : h('div', { key: 'e', style: { ...S.empty, color: '#c9def5' } }, '天气取不到'),
           ]));
 
-            const tasksCard = tasksOn ? h(Card, {
+          const tasksCard = tasksOn ? h(Card, {
             key: 'tasks',
-            units: 4,
+            units: 3,
             title: '当前时段任务',
             // 右上角「+」：直接记一条到 NowTree 的 Inbox（v1.1.8，唯一的写入路径）。
             action: h('button', {
@@ -2626,7 +2651,7 @@ if (!window.__lifehudClientRegistered) {
           // 专注卡（v1.2 起常开、可点开详情）：
           // 「连续最长」（v1.1.8，原来叫「最长」）= 同一应用连续使用最久的一段；
           // 老口径是「单个窗口事件」，换个视频标题一变就断，于是 27 分钟连续看 B 站只报 10 分钟。
-          const focusCard = h(Card, { key: 'focus', units: 4, title: '专注', onOpen: open('focus') },
+          const focusCard = h(Card, { key: 'focus', units: 3, title: '专注', onOpen: open('focus') },
             focus?.available
               ? h('div', { key: 'body', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
                 h('div', { key: 'bars', style: { flex: '1 1 auto', minHeight: 0 } },
@@ -2645,10 +2670,10 @@ if (!window.__lifehudClientRegistered) {
               ])
               : h('div', { key: 'e', style: S.empty }, '还没有采集到数据'));
 
-          const heatCard = h(Card, { key: 'heat', units: 4, title: `${nowMonth}月活跃热力` },
+          const heatCard = h(Card, { key: 'heat', units: 3, title: `${nowMonth}月活跃热力` },
             h(MonthHeat, { days: data?.heatmap ?? [] }));
 
-          const sessionsCard = h(Card, { key: 'sessions', units: 4, title: '最近会话' },
+          const sessionsCard = h(Card, { key: 'sessions', units: 3, title: '最近会话' },
             sessions.length === 0
               ? h('div', { key: 'e', style: S.empty }, '还没有会话')
               : h('div', { key: 'l', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
@@ -2674,7 +2699,7 @@ if (!window.__lifehudClientRegistered) {
                   h('span', { key: 'a', style: { ...S.dim, flex: 'none' } }, relTime(s.at)),
                 ]))));
 
-          const countdownCard = h(Card, { key: 'countdown', units: 4, title: '倒计时' },
+          const countdownCard = h(Card, { key: 'countdown', units: 3, title: '倒计时' },
             h(CountdownBody, { initial: data?.countdown ?? null }));
 
           // 体重卡：2 宽，可点开详情（详情走只读出口，不触发云端同步）。
@@ -2682,7 +2707,7 @@ if (!window.__lifehudClientRegistered) {
           const weightCard = weightOn
             ? h(Card, {
               key: 'weight',
-              units: 6,
+              units: 3,
               title: '体重',
               onOpen: open('weight'),
             }, h(WeightBody, { data: weight.data, loading: weight.loading }))
@@ -2693,7 +2718,7 @@ if (!window.__lifehudClientRegistered) {
           const booksCard = booksOn
             ? h(Card, {
               key: 'books',
-              units: 4,
+              units: 3,
               title: '记账',
               onOpen: open('books'),
             }, h(BooksBody, { data: data?.books ?? null }))
