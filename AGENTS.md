@@ -89,7 +89,7 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
 | 专注 / 热力 | **自采集**：`plugin/collector.ps1` → `<dataDir>/capture.db` | Host spawn 长驻 PowerShell 子进程，stdout 每 2 秒一行 JSON；Host 合并成带 `duration` 的事件写库（窗口 / AFK / 空闲强度三条流）；页面只读库 | 零安装（PowerShell 5.1 + C# P/Invoke）；`storeTitles:false` 只存应用名；**AFK 区间必须从窗口事件里扣掉**，否则 explorer.exe 会占几百分钟；采集器只能由 Host 启停（见 §6 孤儿进程）；`idle_seconds` 只存**离散档位**（`0-10/10-60/60-180/180+`），别存原始秒数 |
 | ActivityWatch（历史） | `%LOCALAPPDATA%\activitywatch\activitywatch\aw-server\peewee-sqlite.v2.db` | 只在 **首次迁移** 时读一次文件（先复制含 -wal/-shm 的副本到 tmpdir 再只读打开），把全部 bucket + `events.data` 原始 JSON + `settings.json` 的 `classes` 搬进 `capture.db` | **`eventmodel.bucket_id` 指向 `bucketmodel.key`（INTEGER），不是 `bucketmodel.id`（TEXT）**——用 id 文本查会静默返回 0 行；迁移幂等（`meta.history_imported`）；运行期**零 AW 依赖** |
 | 体重 | 小米云 `https://api.io.mi.com/app/user/get_user_device_data` | POST，`type=weight` / `key=bodyInfo` / `group=raw`，**时间单位是秒**；RC4 签名 + 会话文件 | 会话默认读 `<dataDir>/mi-session.json`（**不进 git**）；设备号**自动发现**（`/home/device_list` 里 model 带 `scales` 的那台），不写死；`weightId` 必须按 TEXT 存；Host 每 10 分钟自动同步，`?force=1` 跳过 TTL；**会话过期长什么样见 §6 与 `docs/小米云取数.md` §4**（不止 401，还有 426） |
-| 蜂记账（v1.2） | `<beecount>/data/beecount.db`（SQLite，路径是**设置项**，代码里没有默认值） | `lib/books.js` **只读**打开：优先原地 `readOnly`（WAL 允许并发读），打不开才把 `db + -wal + -shm` 三件套拷到 tmpdir 再读（只重试一次）。**不发任何网络请求** | 表 `read_tx_projection` / `ledgers` / `ledger_members`；`amount` 是**元**（float，别 ÷100）；统计排除 `exclude_from_stats = 1`，`tx_type='transfer'` 不算收支；`happened_at` 是 `YYYY-MM-DD HH:MM:SS`（**空格**不是 T，比较一律 `substr(…,1,10)`）；「本月」跟随 `ledgers.month_start_day`（1–28）；镜像是 `latest`，读前 `PRAGMA table_info` 校验列，缺列降级 `reason:'schema'` 不抛错 |
+| 蜂记账（v1.2） | `<beecount>/data/beecount.db`（SQLite，路径是**设置项**，代码里没有默认值） | `lib/books.js` **只读**打开：优先原地 `readOnly`（WAL 允许并发读），打不开才把 `db + -wal + -shm` 三件套拷到 tmpdir 再读（只重试一次）。**不发任何网络请求** | 表 `read_tx_projection` / `ledgers` / `ledger_members`；`amount` 是**元**（float，别 ÷100）；统计排除 `exclude_from_stats = 1`，`tx_type='transfer'` 不算收支；**`happened_at` 是 UTC**（`YYYY-MM-DD HH:MM:SS`，空格分隔）→ 按本地日历日分组必须 `datetime(happened_at,'localtime')`，否则 UTC+8 的凌晨会算进前一天（真机踩到：12-01 00:20 的收入在库里是 `11-30 16:20`）；「本月」跟随 `ledgers.month_start_day`（1–28）；镜像是 `latest`，读前 `PRAGMA table_info` 校验列，缺列降级 `reason:'schema'` 不抛错 |
 | 检查更新（v1.1.2） | GitHub REST：`/repos/<owner>/<repo>/releases/latest`，404 时回退 `/tags?per_page=30` | 只在页面手动点「检查更新」时请求；`user-agent: dsh-lifehud/<版本>`，不带任何凭据 | 取 tags 里**最大**的语义版本，不取第一个；**没有 TTL 缓存**（手动点就该真打一次），只保留最近一次成功结果用于失败降级；并发连点由单飞合并；失败返回 `stale` 快照，从不抛给页面 |
 
 ## 5. 约定（照做）
@@ -101,7 +101,7 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
 4. **界面文案中文**（"LifeHud" 这个品牌名除外，保持英文）。
 5. **主题适配**：只用 `currentColor` 和 `rgba(128,128,128,α)`，不写死颜色，深/浅主题都要看一眼。
 6. **改 Host 就重新装一次**（remove → install），**改 Client 就刷新页面**。
-7. 新增卡片 = 在 Host 的 `buildHud` 里加一个数据块 + 在 Client 的 `page` 里 `h(Card, { span: [w, h], … })`；别忘了设置里「卡片」组的开关（只有体重 / 任务 / 记账三张是可选的）。
+7. 新增卡片 = 在 Host 的 `buildHud` 里加一个数据块 + 在 Client 的 `page` 里 `h(Card, { units: 6|4, … })`；别忘了设置里「卡片」组的开关（只有体重 / 任务 / 记账三张是可选的）。
 8. 每次改动**自己先跑一遍** `node --check plugin/client.js`，再用 `spike/probe-hud.mjs` 之类独立脚本验证 Host 逻辑——不要靠"打开页面看看"。
 9. **视觉验证走设计工作台**：设计稿放 `notes/design/`，用 `preview_page` 打开、`check_design` 量（两种尺寸组）、`look_design` 看深色。**不要**为了能量到而给插件加 HTML 路由、起自己的服务或开浏览器截图（`notes/` 不进 git，但它是产物、不是检查页）。
 
@@ -145,10 +145,12 @@ notes/             **本地私人笔记**（调研 / 心智记录 / 私人文档
 
 - ✅ **八张卡**（v1.2）：当前时段任务（**v1.1.8 起右上角有「+」：弹窗填标题/备注，直接记一条到 NowTree 的 Inbox**）、天气（逐小时图标）、最近会话（运行中转圈 / hover 高亮 / 点击跳转）、专注（横向条形图 + **连续最长**一段，**v1.1.1 起数据自己采**、**v1.2 起常开且可点开详情**）、热力日历（当月 · GitHub 风格）、**倒计时（v1.1.6）**、**体重（v1.1.0，v1.2 可点开详情）**、**记账（v1.2：只读本机蜂记账库，今日支出 + 本月结余，详情四块 + ↗）**。
   （相框卡在 v1.1.6 移除；「网页对话 ↗」是工具条上的外链按钮，**不是卡片**。）
-- ✅ 布局（v1.2）：**Grid 卡片墙**。页面壳 `S.page` 仍是 `overflow:hidden`，滚动由 `.lh-wall` 承担。
-  - `.lh-wall-box{container-type:inline-size}` 只当容器查询的锚；`.lh-wall` 是 `repeat(4,minmax(0,1fr))` + `gap:14` + `grid-auto-flow:row dense` + `align-content:start`。
-  - 断点按**墙宽**（容器查询，不是视口）：≥1050 → 5 列；≤700 → 3；≤540 → 2；≤420 → 1（所有卡通栏）。
-  - 卡片 span：天气/体重/专注/记账 `[2,1]`、任务/会话/倒计时 `[1,1]`、热力 `[1,2]`。`Card` 的 `span` 同时决定 `minHeight`（1x1 = 300、2x1 = 320、1x2 也按 300 —— 第二行通常是空的，给两行会把同一行的卡一起拉高）。
+- ✅ 布局（v1.2）：**12 格 Grid 卡片墙 · 一屏塞满**。页面壳 `S.page` 仍是 `overflow:hidden`，墙负责滚动（只在窗口矮到装不下时才滚）。
+  - `.lh-wall-box{container-type:inline-size}` 只当容器查询的锚；`.lh-wall` 是 `repeat(12,minmax(0,1fr))` + `gap:12` + `grid-auto-flow:row dense` + `grid-auto-rows:minmax(170px,1fr)` + `align-content:stretch`。
+  - **行高均分可视高度**：3 行 = 一屏；`170px` 是地板（再压就装不下内容），低于它才出现滚动条。
+  - 每张卡占几格（`Card` 的 `units`）：天气/体重 **6**（第一行两张），专注/记账/任务/会话/倒计时/热力 **4**（底下两行各三张）。12 格刚好铺满 3 行，没有空洞。
+  - 断点按**墙宽**（容器查询，不是视口）：≤700 → 6 格栅格（每行 2 张、天气/体重占满）；≤420 → 单列。
+  - **卡片内部一律比详情层紧一档**（padding 14px 16px、标题 12.5px/8px、任务行 13.5px/3px、专注条 12.5px + 5px 轨道、倒计时数字 44px）。因为一张卡只有 ~190px 高。
   - **坑**：`.lh-cell` 内部必须走 flex 纵向流（`S.card` 是 `flex:1 1 auto`）。用 `block` + `min-height:100%` 会让「换行后的内容」被 max-content 低估，行高不够 → 卡片从底下裁掉内容（设计稿阶段踩过）。
 - ✅ 详情层（v1.2）：点专注 / 体重 / 记账卡 → 墙 `filter:blur(9px)` + `opacity:.45` + `scale(.985)` + `inert`，浮层从**源卡左上角按源卡宽度等比缩放**长到终态（`.36s`）。`Esc` / 点灰区 / 右上 × 三种方式关闭；**URL 不变、不进历史、刷新回卡片墙**。浮层必须挂在 `.lh-wall` **外面**（墙加了 `filter` 会成为 fixed 后代的包含块）。
 - ✅ 设置窗口（v1.2 重做）：四组 —— **外观**（背景 无/渐变/纯色/图片 URL、天气小时数）/ **卡片**（体重 · 任务 · 记账 三个开关）/ **数据源**（网页对话地址、记账数据库、主账本、天气位置）/ **版本与更新**（+ 诊断）。专注那条开关**已删除**（专注卡常开）。
@@ -184,7 +186,7 @@ plugin/collector.ps1        长驻子进程，每 2 秒 stdout 一行 JSON（UTF
 - **降级**：采集库不存在（刚装、还没采到）→ `focus.available=false` + `heatmap:[]` + `idle` 四档 0，卡片显示「还没有采集到数据」，HUD 其余部分照常。
 - **诊断**：`buildHud().capture` = `{running, pid, dbPath, samples, writes, pending, restarts, noise, pollSeconds, lastSampleAt, lastError, warnings[]}`（`writes` 是 INSERT+UPDATE 的写入次数，不是库内行数；v1.1.2 从 `rows` 改名）。采集器 stderr 只在进程退出时随详情进 `warnings`，另有退出码与迁移失败。这些字段只走 `/hud` 接口与探针；设置里的诊断区目前只渲染 `warnings` 文本，**不渲染 `capture.*`**。
 - **改它的入口**：`plugin/collector.ps1`（采样）、`lib/capture.js`（合并/落盘/迁移）、`lib/activity.js`（聚合）、`lib/hud.js`（组装）、**`lib/focus-detail.js`（v1.2 详情页的聚合）**。
-- **详情（v1.2）**：`GET /lifehud/api/focus?range=today|7d` → `lib/focus-detail.js readFocusDetail(config, range, aliases)`，
+- **详情（v1.2）**：`GET /lifehud/api/focus?range=today|7d|30d` → `lib/focus-detail.js readFocusDetail(config, range, aliases)`，
   口径是**本地日历日**（不是卡片上那个滚动 24h，D26）；返回 `{available, totals:{trackedSec,afkSec,apps}, hourly, days, apps, switches:{count,avgRunSec}}`。
   它 **import** `activity.js` 的 `createAfkIndex / parseEventData / appDisplayName / FOCUS_RUN_GAP_MS`（只有一份实现），但聚合循环是新写的——
   `readOwnActivity` 没有小时桶/日桶/切换数。**桶名是 `currentwindow` / `afkstatus`**，写成 `window` / `afk` 会静默返回 0 行（页面永远"还没有采集到数据"还不报错）。
@@ -218,7 +220,8 @@ plugin/collector.ps1        长驻子进程，每 2 秒 stdout 一行 JSON（UTF
   5. 颜色只用 `currentColor` / `rgba(128,128,128,α)`，深/浅主题都要能读；
   6. **均值虚线（v1.1.8）**：横穿绘图区的一条 `strokeDasharray:'5 4'` / `rgba(128,128,128,0.6)` 细线，位置 = `average` 在 nice 轴上的百分比（值永远落在轴范围内，不需要改轴）；线右端上方一行 `11px` 的「均值 67.42」——**必须是 HTML 覆盖层**（SVG `<text>` 会被拉伸变形）；它排在网格之后、折线与圆点之前，别盖住数据。
 - **改它的入口**：`client.js` 的 `useWeight` / `WeightChart` / `WeightBody` / `WeightDetail`；Host 侧 `plugin/lib/weight.js` 的 `readWeight` / `pullWeight` / `readWeightLocalOnly` / `miFailureReason`。
-- **详情（v1.2）**：`GET /lifehud/api/weight?local=1&days=7|30|90` → `readWeightLocalOnly()`，**只读本地库、不打云、不写库**（D25）。
+- **详情（v1.2）**：`GET /lifehud/api/weight?local=1&days=7|30` → `readWeightLocalOnly()`，**只读本地库、不打云、不写库**（D25）。
+  **90 天去掉了**（2026-12-04 用户定：跨度太长看不出近况）；**整页不滚**，只有「测量明细」那张表自己滚（`.lh-scroll-y` + 底部淡出），人形剪影在表格右侧固定不动。
   不要拿详情去调 `readWeight`：它一进来就 `pullWeight` + `saveWeightRows`，于是每切一次范围都是一次云端请求，还会被 10 分钟 TTL 反噬。
   `days` = **最近 N 个测量日**；`samples[].*Rate` 已经是百分数（别 ×100），`ts` 是**秒**（别 `new Date(ts)`）。`hasBodyComp` 为 false 时前端整块不渲染（D19）。
 - **验证**：`node spike/probe-weight.mjs [http://127.0.0.1:<端口>]`（53 项，含幂等/缺失日/stale/TTL/失败分类/设备指纹/`average` 均值/路由契约）。**路由契约里 `allowed` 字段清单是白名单**：加字段必须同步改它，否则 7.1 会红。**这个探针会写真库 + 真打小米云**，跑前先备份 `lifehud-weight.db`。
@@ -267,7 +270,7 @@ Client  ──POST /lifehud/api/countdown {action, ms}──►  lib/countdown.j
 卡片（专注 / 体重 / 记账）
   └─ onClick → useDetailLayer().open(kind)   先量 getBoundingClientRect（墙虚化前！）
        └─ DetailLayer（挂在 .lh-wall 外面）
-            ├─ 专注 → GET /lifehud/api/focus?range=today|7d   → lib/focus-detail.js（只读 capture.db）
+            ├─ 专注 → GET /lifehud/api/focus?range=today|7d|30d   → lib/focus-detail.js（只读 capture.db）
             ├─ 体重 → GET /lifehud/api/weight?local=1&days=N  → lib/weight.js readWeightLocalOnly（只读、不联网）
             └─ 记账 → /hud 里的 books 字段（Host 已在 buildHud 里读好）
 ```
@@ -277,6 +280,8 @@ Client  ──POST /lifehud/api/countdown {action, ms}──►  lib/countdown.j
 - 起始 `translate` 用 CSS 自定义属性传（`--lh-dx/--lh-dy/--lh-sc`，必须是字符串带单位）。
 - **记账**：`lib/books.js` 的 `readBooks()` 永不抛错，只降级（`no-path/missing/schema/locked/error/off`）；`createBooksSource()` 给 /hud 加 TTL 5 分钟 + 失败冷却 2 分钟 + 单飞，**失败只让 `books` 字段变旧**。库路径/主账本/开关由页面 `POST /settings` 镜像进 `lifehud-settings.json`（Host 读不到 localStorage）；`booksOn=false` 时 Host 直接不读库。
 - **`readBooks` 是同步 SQLite 读**，`Promise.race` 抢不动它（JS 单线程）——所以没做 1.5s 超时，`booksDiag.lastMs` 暴露耗时。
+- **账单时间是 UTC**：`happened_at` 存的是 UTC，App 显示本地。所有"按天/按月"的口径都必须先 `datetime(happened_at,'localtime')`（常量 `LOCAL_DAY`），最近 10 笔也转成本地时间再给页面。踩过的具体例子：12-01 00:20 的收入在库里是 `11-30 16:20`，按字符串比较会算进 11 月。
+- **详情页整页不滚**（体重 / 记账）：`.lh-pane-body.fixed` + 只有指定那块 `.lh-scroll-y`（带底部淡出遮罩，避免最后一行被齐根切断）。专注详情仍可整页滚（内容多、本来就短屏放不下）。
 - 详情里的数字一律 `fontVariantNumeric:'tabular-nums'`；加载态只画一条 1px 进度线，不写「加载中…」。
 
 

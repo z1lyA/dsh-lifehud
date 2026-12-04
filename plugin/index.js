@@ -399,7 +399,7 @@ function applyInner(ctx, config) {
         let range = 'today';
         try {
           const raw = new URL(String(req.url ?? ''), 'http://127.0.0.1').searchParams.get('range');
-          range = raw === '7d' ? '7d' : 'today';
+          range = raw === '7d' || raw === '30d' ? raw : 'today';
         } catch { /* 非法 URL 回退 today */ }
         try {
           const aliases = readSettingsFile(dataDir).appAliases ?? config.appAliases ?? {};

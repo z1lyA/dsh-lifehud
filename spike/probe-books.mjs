@@ -42,7 +42,12 @@ const today = new Date();
 const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayKey = key(today);
 const dayBefore = (n) => key(new Date(today.getFullYear(), today.getMonth(), today.getDate() - n));
-const at = (d, hhmm = '09:00:00') => `${d} ${hhmm}`;
+// 蜂记账把时间按 **UTC** 存（`YYYY-MM-DD HH:MM:SS`，空格分隔），App 显示本地时间。
+// 所以 fixture 要"本地几点"就反算成 UTC 写进去，否则 UTC+8 的凌晨会掉到前一天。
+const at = (d, hhmm = '09:00:00') => {
+  const local = new Date(`${d}T${hhmm}`);
+  return local.toISOString().slice(0, 19).replace('T', ' ');
+};
 
 /** 建一个最小 fixture 库（只有用到的列）。 */
 function makeFixture(file, rows) {
@@ -198,6 +203,18 @@ await check('3.6 最近 10 笔：降序、字段齐全、含 transfer', () => {
 await check('3.7 金额是元（不再 ÷100）', () => {
   assert(snap.recent.every((r) => r.amount < 10000), '出现了 10 万级数字，可能被当成"分"处理了');
   return 'ok';
+});
+
+await check('3.8 时区：本地 00:20 的账算今天（库里的 UTC 还是昨天）', () => {
+  // 这条是真实踩到的坑：12-01 00:20 的收入在库里是 `11-30 16:20`，按字符串比较会算进 11 月。
+  const tzDb = join(dir, 'tz.db');
+  makeFixture(tzDb, [
+    ['L1', 'expense', 9.9, at(todayKey, '00:20:00'), '凌晨', '加餐', '微信', null, null, 0],
+  ]);
+  const r = readBooks({}, { dbPath: tzDb });
+  eq(r.kpi.todayExpense, 9.9, '今天（本地）');
+  const stored = new Date(`${at(todayKey, '00:20:00')}Z`);
+  return `库里=${at(todayKey, '00:20:00')}（UTC），本地=${stored.toLocaleString('zh-CN', { hour12: false })}`;
 });
 
 console.log('\n4) month_start_day 的期边界');

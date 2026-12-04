@@ -64,7 +64,7 @@ function splitByBoundary(add, keyOf, startMs, endMs, activeRatio) {
  * @returns {object} 见文件头与恢复契约
  */
 export function readFocusDetail(config = {}, range = 'today', aliases = {}) {
-  const want = range === '7d' ? '7d' : 'today';
+  const want = range === '7d' ? '7d' : range === '30d' ? '30d' : 'today';
   const empty = emptyFocusDetail(want);
   const dbPath = captureDbPath(config);
   if (!existsSync(dbPath)) return empty;
@@ -72,7 +72,8 @@ export function readFocusDetail(config = {}, range = 'today', aliases = {}) {
   const now = Date.now();
   const nowDate = new Date(now);
   const todayStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
-  const from = want === '7d' ? todayStart - 6 * 86400000 : todayStart;
+  const spanDays = want === '30d' ? 30 : want === '7d' ? 7 : 1;
+  const from = todayStart - (spanDays - 1) * 86400000;
   const fromIso = new Date(from).toISOString();
 
   let winRows = [];
@@ -179,12 +180,12 @@ export function readFocusDetail(config = {}, range = 'today', aliases = {}) {
   const hourly = want === 'today'
     ? byHour.map((sec, hour) => ({ hour, sec: Math.round(sec) }))
     : [];
-  const days = want === '7d'
-    ? Array.from({ length: 7 }, (_, i) => {
+  const days = want === 'today'
+    ? []
+    : Array.from({ length: spanDays }, (_, i) => {
       const key = dayKey(from + i * 86400000);
       return { date: key, sec: Math.round(byDay.get(key) ?? 0) };
-    })
-    : [];
+    });
 
   return {
     ok: true,

@@ -407,7 +407,7 @@ function clickCard(label) {
 await check('点开专注卡 → 详情层（汇总 / 节律 / Top 8 / 切换）', async () => {
   clickCard('专注');
   lastTree = await settle(Page);
-  for (const s of ['今天', '近 7 天', '应用 Top 8', '切换', '追踪']) textHas(s);
+  for (const s of ['今天', '近 7 天', '近 30 天', '应用 Top 8', '切换', '追踪']) textHas(s);
   assert(requests.some((r) => r.includes('/api/focus?range=today')), '没有请求 /api/focus?range=today');
   return '专注详情 ok';
 });
@@ -434,9 +434,10 @@ await check('点 × 关闭 → 回到卡片墙', async () => {
 await check('点开体重卡 → 体重详情（体成分 / 明细）', async () => {
   clickCard('体重');
   lastTree = await settle(Page);
-  for (const s of ['7 天', '30 天', '90 天', '体成分', '体脂率', '肌肉率', '测量明细', 'BMI']) {
+  for (const s of ['7 天', '30 天', '体脂率', '肌肉率', '测量明细', 'BMI']) {
     assert(TEXT.some((t) => t.includes(s)), `体重详情缺「${s}」；文本=${textDump()}`);
   }
+  assert(!TEXT.some((t) => t.includes('90 天')), '90 天 tab 应该已经删掉');
   assert(requests.some((r) => r.includes('/api/weight?local=1&days=30')), '没有请求 /api/weight?local=1&days=30');
   return '体重详情 ok';
 });

@@ -486,15 +486,15 @@ if (!window.__lifehudClientRegistered) {
         tabActive: { color: T.text, fontWeight: 600 },
         card: {
           background: T.card, borderRadius: T.r.card,
-          padding: '20px 24px', boxSizing: 'border-box',
+          padding: '14px 16px', boxSizing: 'border-box',
           display: 'flex', flexDirection: 'column',
           flex: '1 1 auto', minHeight: 0, overflow: 'hidden',
         },
-        cardTitle: { fontSize: 13, color: T.text2, marginBottom: 14, flex: 'none' },
-        item: { display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, color: T.text, lineHeight: 1.4 },
-        dim: { color: T.text3, fontSize: 12 },
-        more: { fontSize: 12, color: T.text3, textAlign: 'right', marginTop: 6, flex: 'none' },
-        empty: { fontSize: 14, color: T.text3, padding: '8px 0' },
+        cardTitle: { fontSize: 12.5, color: T.text2, marginBottom: 8, flex: 'none' },
+        item: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: T.text, lineHeight: 1.35 },
+        dim: { color: T.text3, fontSize: 11.5 },
+        more: { fontSize: 11.5, color: T.text2, textAlign: 'right', marginTop: 4, flex: 'none' },
+        empty: { fontSize: 13, color: T.text3, padding: '4px 0' },
         err: { fontSize: 13, color: '#ff453a', marginBottom: 10, flex: 'none' },
         btn: {
           fontSize: 12.5, color: T.text2, background: 'none',
@@ -513,30 +513,39 @@ if (!window.__lifehudClientRegistered) {
         '@keyframes lifehud-spin{to{transform:rotate(360deg)}}',
         '@keyframes lifehud-toast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}',
 
-        /* ---------------- 卡片墙（v1.2）：Grid + 容器断点 + 墙自己滚 ----------------
-         * 容器查询的锚必须是墙**外面**那一层：@container 只能作用于容器的后代，
-           给 .lh-wall 自己设 container-type 再去改它自己的 grid-template-columns 会被静默忽略。 */
+        /* ---------------- 卡片墙（v1.2）：12 格栅格 + 行高均分（一屏塞满） ----------------
+         * 第一行 6+6（天气/体重），底下两行各 4+4+4（专注/记账/任务、会话/倒计时/热力）。
+         * 行高用 minmax(170px,1fr) + align-content:stretch：把可视高度均分成 3 行，
+         * 所以 8 张卡永远不出现滚动条；窗口矮到装不下 170 的地板时才回退成滚动。
+         * 容器查询的锚必须是墙**外面**那一层（@container 只能作用于容器的后代）。 */
         '.lh-wall-box{container-type:inline-size;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}',
-        '.lh-wall{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;' +
-          'grid-auto-flow:row dense;grid-auto-rows:auto;align-content:start;' +
+        '.lh-wall{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;' +
+          'grid-auto-flow:row dense;grid-auto-rows:minmax(170px,1fr);align-content:stretch;' +
           'flex:1 1 auto;min-height:0;width:100%;padding:2px;overflow:auto;overscroll-behavior:contain}',
-        '@container (min-width:1050px){.lh-wall{grid-template-columns:repeat(5,minmax(0,1fr))}}',
-        '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(3,minmax(0,1fr))}}',
-        '@container (max-width:540px){.lh-wall{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+        /* 窄屏：12 格 → 6 格（每行 2 张），第一行那两张占满 */
+        '@container (max-width:700px){.lh-wall{grid-template-columns:repeat(6,minmax(0,1fr))}' +
+          '.lh-cell{grid-column:span 3}.lh-cell.u6{grid-column:span 6}}',
         '@container (max-width:420px){.lh-wall{grid-template-columns:1fr}' +
-          '.lh-cell{grid-column:1/-1 !important;grid-row:auto !important}}',
-        /* 卡片：外壳只负责圆角/描边/hover；高度由 minHeight（按 span 给）与内容共同决定。
-           内部一律走 flex 纵向流 —— 用 block 会让 max-content 高度低估换行后的内容，
-           行高不够就从底下把内容裁掉（v1.2 设计稿阶段踩过）。 */
-        '.lh-cell{position:relative;display:flex;flex-direction:column;' +
+          '.lh-cell,.lh-cell.u6{grid-column:1/-1 !important;grid-row:auto !important}}',
+        /* 卡片：外壳只负责圆角/描边/hover。内部一律 flex 纵向流 —— block 会让换行内容的
+           max-content 被低估，行高不够就从底下把内容裁掉。 */
+        '.lh-cell{position:relative;display:flex;flex-direction:column;min-height:170px;' +
           'border-radius:22px;overflow:hidden;cursor:pointer;' +
           'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.22),0 10px 30px -14px rgba(0,0,0,.35);' +
           'transition:transform .2s cubic-bezier(.2,.8,.3,1),box-shadow .2s cubic-bezier(.2,.8,.3,1)}',
+        '.lh-cell.u6{grid-column:span 6}',
+        '.lh-cell.u4{grid-column:span 4}',
         '@media (hover:hover) and (pointer:fine){' +
           '.lh-cell:hover{transform:translateY(-3px);' +
           'box-shadow:inset 0 0 0 0.5px rgba(128,128,128,.32),0 22px 48px -18px rgba(0,0,0,.45)}}',
         '.lh-cell:focus-visible{outline:2px solid currentColor;outline-offset:2px}',
         '@media (prefers-reduced-motion:reduce){.lh-cell{transition:none}}',
+        /* 卡片内的行距/字号比详情层紧一档（一屏要塞 8 张） */
+        '.lh-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;' +
+          'font-size:12.5px;color:#86868b;margin-bottom:8px;flex:none}',
+        '.lh-more{font-size:11.5px;color:#86868b;text-align:right;margin-top:4px;' +
+          'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}',
+        '.lh-item{display:flex;align-items:center;gap:8px;font-size:13.5px;line-height:1.35;padding:3px 0;color:#f5f5f7}',
 
         /* ---------------- 详情层（v1.2）：墙虚化 + 从源卡左上角等比长大 ---------------- */
         '.lh-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;' +
@@ -560,53 +569,61 @@ if (!window.__lifehudClientRegistered) {
         '@media (prefers-reduced-motion:reduce){.lh-layer,.lh-pane{animation:none}}',
 
         /* 详情层内的通用件 */
+        '.lh-pane-body.fixed{overflow:hidden;display:flex;flex-direction:column}',
+        /* 滚动区底部淡出：最后一行不会被"齐根切断"，也提示下面还有内容 */
+        '.lh-scroll-y{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;' +
+          'padding-right:6px;padding-bottom:10px;' +
+          '-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);' +
+          'mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent)}',
+        '.lh-cols{display:flex;gap:20px;align-items:stretch}',
+        '.lh-cols > .lh-d-block{margin-top:0}',
         '.lh-seg{display:inline-flex;gap:4px;padding:3px;border-radius:999px;background:rgba(0,0,0,.28);flex:none}',
         '.lh-seg button{border:0;background:none;color:#86868b;font-family:inherit;font-size:12.5px;' +
           'padding:5px 12px;border-radius:999px;cursor:pointer}',
         '.lh-seg button.on{background:rgba(128,128,128,.26);color:#f5f5f7;font-weight:600}',
-        '.lh-d-sum{font-size:12.5px;color:#86868b;margin:16px 0 12px}',
-        '.lh-d-block{margin-top:20px}',
-        '.lh-d-title{font-size:12.5px;color:#86868b;letter-spacing:.02em;margin-bottom:12px}',
-        '.lh-rhythm{display:flex;align-items:flex-end;gap:3px;height:96px}',
+        '.lh-d-sum{font-size:12.5px;color:#86868b;margin:14px 0 10px}',
+        '.lh-d-block{margin-top:16px}',
+        '.lh-d-title{font-size:12.5px;color:#86868b;letter-spacing:.02em;margin-bottom:10px}',
+        '.lh-rhythm{display:flex;align-items:flex-end;gap:3px;height:84px}',
         '.lh-rhythm i{flex:1;min-width:0;background:currentColor;opacity:.55;border-radius:3px 3px 0 0}',
-        '.lh-rhythm-axis{display:flex;justify-content:space-between;margin-top:8px;font-size:12.5px;color:#86868b}',
-        '.lh-app{display:flex;align-items:center;gap:12px;padding:7px 0}',
+        '.lh-rhythm-axis{display:flex;justify-content:space-between;margin-top:6px;font-size:12.5px;color:#86868b}',
+        '.lh-app{display:flex;align-items:center;gap:12px;padding:5px 0}',
         '.lh-app .n{width:132px;flex:none;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.lh-app .track{flex:1;height:6px;border-radius:3px;background:#2c2c2e;overflow:hidden}',
         '.lh-app .fill{height:100%;border-radius:3px;background:currentColor;opacity:.8}',
         '.lh-app .d{width:76px;flex:none;text-align:right;font-size:12.5px;color:#86868b}',
         '.lh-app .p{width:44px;flex:none;text-align:right;font-size:12.5px;color:#86868b}',
-        '.lh-foot-line{display:flex;gap:24px;font-size:12.5px;color:#86868b;margin-top:20px}',
+        '.lh-foot-line{display:flex;gap:24px;font-size:12.5px;color:#86868b;margin-top:16px}',
         '.lh-foot-line b{color:#f5f5f7;font-weight:600;font-size:17px}',
-        '.lh-big{display:flex;align-items:baseline;gap:8px;margin-top:16px}',
+        '.lh-big{display:flex;align-items:baseline;gap:8px;margin:14px 0 10px}',
         '.lh-big .v{font-size:32px;font-weight:600;letter-spacing:-.03em;line-height:1}',
         '.lh-big .u{font-size:12.5px;color:#86868b}',
         '.lh-big .d{margin-left:auto;font-size:12.5px;color:#86868b}',
-        '.lh-comp{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:12px}',
+        '.lh-comp{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:10px}',
         '.lh-comp .k{font-size:12.5px;color:#86868b}',
         '.lh-comp .v{font-size:17px;font-weight:600;margin-top:2px}',
-        '.lh-comp svg{width:100%;height:64px;margin-top:8px;display:block;overflow:visible}',
-        '.lh-table{width:100%;border-collapse:collapse;margin-top:12px}',
+        '.lh-comp svg{width:100%;height:48px;margin-top:6px;display:block;overflow:visible}',
+        '.lh-table{width:100%;border-collapse:collapse}',
         '.lh-table th{text-align:right;font-weight:400;font-size:12.5px;color:#86868b;padding:0 0 6px;' +
-          'border-bottom:1px solid #2c2c2e}',
+          'border-bottom:1px solid #2c2c2e;position:sticky;top:0;background:#1c1c1e;z-index:1}',
         '.lh-table th:first-child,.lh-table td:first-child{text-align:left}',
         '.lh-table td{height:28px;text-align:right;font-size:12.5px;color:#86868b;' +
           'border-bottom:1px solid rgba(128,128,128,.12)}',
         '.lh-table td.w{color:#f5f5f7}',
-        '.lh-table-wrap{display:flex;align-items:flex-start;gap:16px}',
+        '.lh-table-wrap{display:flex;align-items:stretch;gap:16px;min-height:0}',
         '.lh-table-wrap .lh-table{flex:1;min-width:0}',
-        '.lh-kpi{display:flex;gap:24px;margin-top:16px;flex-wrap:wrap}',
+        '.lh-kpi{display:flex;gap:24px;margin-top:14px;flex-wrap:wrap;flex:none}',
         '.lh-kpi .k{font-size:12.5px;color:#86868b}',
         '.lh-kpi .v{font-size:17px;font-weight:600;margin-top:2px}',
-        '.lh-donut-wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}',
-        '.lh-donut{width:148px;height:148px;flex:none}',
-        '.lh-cats{flex:1;min-width:180px}',
-        '.lh-cat{display:flex;align-items:center;gap:12px;padding:5px 0;font-size:12.5px}',
+        '.lh-donut-wrap{display:flex;align-items:center;gap:16px;flex-wrap:nowrap}',
+        '.lh-donut{width:116px;height:116px;flex:none}',
+        '.lh-cats{flex:1;min-width:0}',
+        '.lh-cat{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12.5px}',
         '.lh-cat .sw{width:8px;height:8px;border-radius:2px;flex:none}',
         '.lh-cat .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f5f5f7}',
-        '.lh-cat .p{width:44px;text-align:right;color:#86868b}',
-        '.lh-cat .a{width:66px;text-align:right;color:#86868b}',
-        '.lh-week{display:flex;align-items:flex-end;gap:12px;height:96px}',
+        '.lh-cat .p{width:30px;flex:none;text-align:right;color:#86868b}',
+        '.lh-cat .a{width:62px;flex:none;text-align:right;color:#86868b}',
+        '.lh-week{display:flex;align-items:flex-end;gap:12px;height:132px}',
         '.lh-week .b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;' +
           'gap:8px;height:100%}',
         '.lh-week .b i{display:block;width:100%;border-radius:4px 4px 0 0;background:currentColor;opacity:.28}',
@@ -622,24 +639,24 @@ if (!window.__lifehudClientRegistered) {
         '@keyframes lh-load{0%{transform:scaleX(.05)}50%{transform:scaleX(.7)}100%{transform:scaleX(.05)}}',
 
         // 热力格子铺满卡片：行高等分，格子随卡片变大（不再只堆在顶部）
-        '.lh-heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:5px;height:100%}',
+        '.lh-heat{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:4px;height:100%}',
         '.lh-heat-cell{border-radius:6px;background:currentColor;min-height:6px}',
         // 倒计时卡：键帽（预设按钮）的手感 + 到点那一下的轻微脉冲
         '@keyframes lifehud-cd-pop{0%{transform:scale(1)}45%{transform:scale(1.035)}100%{transform:scale(1)}}',
-        '.lh-cd-key{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;',
-        'border:none;border-radius:14px;background:rgba(128,128,128,.13);color:currentColor;cursor:pointer;',
-        'padding:12px 0;transition:background .15s ease,transform .12s ease}',
+        '.lh-cd-key{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;',
+        'border:none;border-radius:12px;background:rgba(128,128,128,.13);color:currentColor;cursor:pointer;',
+        'padding:6px 0;transition:background .15s ease,transform .12s ease}',
         '.lh-cd-key:hover{background:rgba(128,128,128,.22)}',
         '.lh-cd-key:active{transform:scale(.96)}',
         '.lh-cd-key:disabled{opacity:.45;cursor:default}',
-        '.lh-cd-key strong{font-size:22px;font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
-        '.lh-cd-key span{font-size:11px;opacity:.55;letter-spacing:.02em}',
+        '.lh-cd-key strong{font-size:18px;font-weight:600;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+        '.lh-cd-key span{font-size:10.5px;opacity:.55;letter-spacing:.02em}',
         '.lh-cd-link{border:none;background:none;color:currentColor;opacity:.55;font-size:12px;cursor:pointer;padding:4px 2px;transition:opacity .15s ease}',
         '.lh-cd-link:hover{opacity:.9}',
         '.lh-cd-link:disabled{opacity:.3;cursor:default}',
         '.lh-cd-pop{animation:lifehud-cd-pop .7s ease-out 2}',
         // 预设键帽铺满可用高度（否则卡片高时中间会空一大块）
-        '.lh-cd-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:10px}',
+        '.lh-cd-grid{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:8px}',
         // 数字块在剩余空间里垂直居中（卡片高时不再顶在上沿）
         '.lh-cd-stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center}',
       ].join('');
@@ -724,25 +741,26 @@ if (!window.__lifehudClientRegistered) {
               }, '×'),
             ]),
           ]),
-          h('div', { key: 'body', className: 'lh-pane-body' },
+          h('div', {
+            key: 'body',
+            className: `lh-pane-body${weight || !focus ? ' fixed' : ''}`,
+          },
             focus ? h(FocusDetail) : weight ? h(WeightDetail) : h(BooksDetail, { books: props.books })),
         ]));
       }
 
       /* ---------------------------------------------------------------- 卡片 */
 
-      /** 卡片最小高度：由内容撑，但给一个与 span 相称的地板（否则窄屏下会被压扁）。 */
-      function cellMinHeight(span) {
-        // 1x2（热力）只按一行给地板：第 4 行通常没有别的卡，行高会塌成 0，
-        // 给两行的高度反而会把同一行的任务/会话/倒计时一起拉高。
-        if (span[1] > 1) return 300;
-        return span[0] > 1 ? 320 : 300;
+      /** 卡片最小高度：行高由墙均分（CSS 的 minmax(170px,1fr)），这里只在窄屏兜底。 */
+      function cellMinHeight() {
+        return 170;
       }
 
       function Card(props) {
         // `action`（v1.1.8）：标题右侧的卡片级操作，目前只有任务卡的「+」（记一条到收件箱）。
         // 做成标题行的右端，而不是浮在卡片角上，这样标题与按钮共用一条基线，换字号也不会错位。
-        const span = props.span || [1, 1];
+        // `units`：在 12 格栅格里占几格（6 = 半行，4 = 一行三张）。
+        const units = props.units ?? 4;
         const clickable = typeof props.onOpen === 'function';
         const head = props.title || props.action
           ? h('div', {
@@ -762,11 +780,9 @@ if (!window.__lifehudClientRegistered) {
           : null;
         // 可点性只靠 cursor + 上浮 + 焦点环表达，不加任何「点击查看」提示（宪法第 1 条）
         return h('div', {
-          className: 'lh-cell',
+          className: `lh-cell u${units}`,
           style: {
-            gridColumn: `span ${span[0]}`,
-            gridRow: `span ${span[1]}`,
-            minHeight: cellMinHeight(span),
+            minHeight: cellMinHeight(),
             cursor: clickable ? 'pointer' : 'default',
             ...(props.cellStyle ?? {}),
           },
@@ -876,19 +892,19 @@ if (!window.__lifehudClientRegistered) {
         const items = (props.items ?? []).slice(0, props.limit ?? 5);
         if (items.length === 0) return h('div', { style: S.empty }, '这段时间还没有记录');
         const max = Math.max(1, ...items.map((i) => i.minutes));
-        return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, height: '100%' } },
+        return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, height: '100%' } },
           items.map((item) => h('div', {
             key: item.app,
-            style: { flex: '1 1 0', minHeight: 34, display: 'flex', flexDirection: 'column', justifyContent: 'center' },
+            style: { flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' },
             title: `${item.app} · ${fmtDuration(item.minutes)}`,
           }, [
-            h('div', { key: 'top', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 } }, [
-              h('span', { key: 'n', style: { fontSize: 14, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item.app),
+            h('div', { key: 'top', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 3 } }, [
+              h('span', { key: 'n', style: { fontSize: 12.5, color: T.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } }, item.app),
               h('span', { key: 'm', style: { fontSize: 12, color: T.text2, fontVariantNumeric: 'tabular-nums', marginLeft: 8 } }, fmtDuration(item.minutes)),
             ]),
             h('div', {
               key: 'track',
-              style: { height: 6, borderRadius: 3, background: T.line, overflow: 'hidden' },
+              style: { height: 5, borderRadius: 3, background: T.line, overflow: 'hidden' },
             }, h('div', {
               style: {
                 width: `${Math.max(3, (item.minutes / max) * 100)}%`, height: '100%',
@@ -1277,7 +1293,7 @@ if (!window.__lifehudClientRegistered) {
               h('span', {
                 key: 'v',
                 style: {
-                  fontSize: 32, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em',
+                  fontSize: 26, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em',
                   fontVariantNumeric: 'tabular-nums',
                 },
               }, fmtWeightValue(latest.weight_kg)),
@@ -1475,14 +1491,14 @@ if (!window.__lifehudClientRegistered) {
           style: { fontSize: 11, letterSpacing: '0.14em', opacity: 0.5, textTransform: 'uppercase' },
         }, text);
         const bigNumber = (text, color) => {
-          // 52px 是「MM:SS」的尺寸；`H:MM:SS` 会顶到卡边，按位数收一档。
+          // 卡片只有 ~190px 高：MM:SS 用 44px，`H:MM:SS` 再收一档免得顶边。
           const len = String(text).length;
-          const size = len >= 8 ? 38 : len >= 6 ? 44 : 52;
+          const size = len >= 8 ? 34 : len >= 6 ? 40 : 44;
           return h('div', {
             key: 'n',
             style: {
               fontSize: size, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.035em',
-              fontVariantNumeric: 'tabular-nums', marginTop: 8, color: color ?? T.text,
+              fontVariantNumeric: 'tabular-nums', marginTop: 4, color: color ?? T.text,
               whiteSpace: 'nowrap',
             },
           }, text);
@@ -1506,7 +1522,7 @@ if (!window.__lifehudClientRegistered) {
         const bar = h('div', {
           key: 'bar',
           title: `已用 ${Math.round(100 - pct)}%`,
-          style: { height: 3, borderRadius: 2, background: 'rgba(128,128,128,0.18)', marginTop: 16, overflow: 'hidden' },
+          style: { height: 3, borderRadius: 2, background: 'rgba(128,128,128,0.18)', marginTop: 10, overflow: 'hidden' },
         }, h('div', {
           style: {
             width: `${Math.max(0, Math.min(100, 100 - pct))}%`, height: '100%', borderRadius: 2,
@@ -1648,7 +1664,11 @@ if (!window.__lifehudClientRegistered) {
         const seg = h(Seg, {
           value: range,
           onChange: setRange,
-          options: [{ value: 'today', label: '今天' }, { value: '7d', label: '近 7 天' }],
+          options: [
+            { value: 'today', label: '今天' },
+            { value: '7d', label: '近 7 天' },
+            { value: '30d', label: '近 30 天' },
+          ],
         });
         if (loading && !data) {
           return h('div', null, [seg, h('div', { key: 'l', className: 'lh-loading-line', style: { marginTop: 16 } })]);
@@ -1668,15 +1688,21 @@ if (!window.__lifehudClientRegistered) {
           h('div', { key: 'sum', className: 'lh-d-sum num' },
             `追踪 ${fmtDuration(tracked / 60)} · AFK ${afkShare === null ? '—' : `${afkShare}%`}`),
           h('div', { key: 'rhythm', className: 'lh-d-block' }, [
-            h('div', { key: 't', className: 'lh-d-title' }, range === 'today' ? '今天每小时' : '近 7 天'),
+            h('div', { key: 't', className: 'lh-d-title' },
+              range === 'today' ? '今天每小时' : (range === '7d' ? '近 7 天' : '近 30 天')),
             h('div', { key: 'r', className: 'lh-rhythm' }, buckets.map((b, i) => h('i', {
               key: i,
-              title: range === 'today' ? `${i} 时 · ${fmtDuration(Number(b.sec ?? 0) / 60)}` : `${b.date} · ${fmtDuration(Number(b.sec ?? 0) / 60)}`,
+              title: range === 'today'
+                ? `${i} 时 · ${fmtDuration(Number(b.sec ?? 0) / 60)}`
+                : `${b.date} · ${fmtDuration(Number(b.sec ?? 0) / 60)}`,
               style: { height: `${Math.max(2, (Number(b.sec ?? 0) / bucketMax) * 100)}%`, opacity: Number(b.sec ?? 0) > 0 ? 0.55 : 0.1 },
             }))),
             range === 'today'
               ? h('div', { key: 'ax', className: 'lh-rhythm-axis' }, ['0', '6', '12', '18', '23'].map((x) => h('span', { key: x }, x)))
-              : h('div', { key: 'ax', className: 'lh-rhythm-axis' }, buckets.map((b) => h('span', { key: b.date }, fmtMonthDay(b.date)))),
+              : h('div', { key: 'ax', className: 'lh-rhythm-axis' }, buckets.length >= 3
+                ? [buckets[0], buckets[Math.floor(buckets.length / 2)], buckets[buckets.length - 1]]
+                  .map((b, i) => h('span', { key: i }, fmtMonthDay(b.date)))
+                : buckets.map((b) => h('span', { key: b.date }, fmtMonthDay(b.date)))),
           ]),
           h('div', { key: 'apps', className: 'lh-d-block' }, [
             h('div', { key: 't', className: 'lh-d-title' }, '应用 Top 8'),
@@ -1728,18 +1754,25 @@ if (!window.__lifehudClientRegistered) {
         ]);
       }
 
-      /** 固定形态的小剪影（D18：不做体型映射，恒定不变）。 */
+      /**
+       * 固定形态的小剪影（D18：不做体型映射，恒定不变）。
+       * 2026-12-04 重画：旧版是三块方矩形，用户说"有点丑"。现在按肩/腰/腿的比例拼，
+       * 用圆角矩形 + 收腰路径，缩到 52×112 仍读得出是人。
+       */
       function BodyGlyph() {
-        const c = 'rgba(128,128,128,.32)';
+        const c = 'rgba(128,128,128,.30)';
         return h('svg', {
-          width: 56, height: 120, viewBox: '0 0 56 120', 'aria-hidden': 'true',
-          style: { flex: 'none', marginTop: 2 },
-        }, [
-          h('circle', { key: 'h', cx: 28, cy: 13, r: 9, fill: c }),
-          h('path', { key: 'b', d: 'M18 26h20l4 24-4 2v18h-6V54h-8v16h-6V52l-4-2z', fill: c }),
-          h('rect', { key: 'l1', x: 20, y: 72, width: 6, height: 40, rx: 3, fill: c }),
-          h('rect', { key: 'l2', x: 30, y: 72, width: 6, height: 40, rx: 3, fill: c }),
-        ]);
+          width: 52, height: 112, viewBox: '0 0 56 122', 'aria-hidden': 'true',
+          style: { flex: 'none', marginTop: 4 },
+        }, h('g', { fill: c }, [
+          h('circle', { key: 'h', cx: 28, cy: 12, r: 8.5 }),
+          h('rect', { key: 'n', x: 25.5, y: 19, width: 5, height: 6, rx: 2.5 }),
+          h('path', { key: 'b', d: 'M18.5 30q0-4.5 4.5-4.5h10q4.5 0 4.5 4.5l-2 30q0 3-3 3h-9q-3 0-3-3z' }),
+          h('rect', { key: 'a1', x: 13.5, y: 29, width: 5.5, height: 33, rx: 2.75 }),
+          h('rect', { key: 'a2', x: 37, y: 29, width: 5.5, height: 33, rx: 2.75 }),
+          h('rect', { key: 'l1', x: 21, y: 62, width: 6.5, height: 48, rx: 3.25 }),
+          h('rect', { key: 'l2', x: 28.5, y: 62, width: 6.5, height: 48, rx: 3.25 }),
+        ]));
       }
 
       const fmtNum = (v, digits = 1) => (Number.isFinite(Number(v)) ? Number(Number(v).toFixed(digits)).toString() : '—');
@@ -1751,7 +1784,8 @@ if (!window.__lifehudClientRegistered) {
         const seg = h(Seg, {
           value: days,
           onChange: setDays,
-          options: [{ value: 7, label: '7 天' }, { value: 30, label: '30 天' }, { value: 90, label: '90 天' }],
+          // 90 天去掉了：跨度太长，曲线看不出近况（用户 2026-12-04 定）
+          options: [{ value: 7, label: '7 天' }, { value: 30, label: '30 天' }],
         });
         const samples = Array.isArray(data?.samples) ? data.samples : [];
         const points = samples
@@ -1767,45 +1801,50 @@ if (!window.__lifehudClientRegistered) {
         const first = samples[0];
         const delta = Number(latest.weight_kg) - Number(first.weight_kg);
         const withComp = samples.filter((s) => Number.isFinite(s.fatRate) && Number.isFinite(s.muscleRate));
-        return h('div', null, [
+        // 整页不滚：曲线固定在上面，只有「测量明细」那块自己滚（用户 2026-12-04 要求）
+        return h('div', {
+          key: 'w', style: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 },
+        }, [
           seg,
           h('div', { key: 'big', className: 'lh-big' }, [
             h('span', { key: 'v', className: 'v num' }, fmtWeightValue(Number(latest.weight_kg))),
             h('span', { key: 'u', className: 'u' }, 'kg'),
-            h('span', { key: 'd', className: 'd num' }, `${fmtMonthDay(latest.date)} · 比 ${days} 天前 ${delta >= 0 ? '+' : '−'}${fmtWeightValue(Math.abs(delta))}`),
+            h('span', { key: 'd', className: 'd num' },
+              `${fmtMonthDay(latest.date)} · 比 ${days} 天前 ${delta >= 0 ? '+' : '−'}${fmtWeightValue(Math.abs(delta))}`),
           ]),
-          h('div', { key: 'chart', style: { marginTop: 12 } }, h(WeightChart, { points })),
+          h('div', { key: 'chart', style: { height: 150, flex: 'none' } }, h(WeightChart, { points })),
           data?.hasBodyComp && withComp.length >= 2
-            ? h('div', { key: 'comp', className: 'lh-d-block' }, [
-              h('div', { key: 't', className: 'lh-d-title' }, '体成分'),
-              h('div', { key: 'c', className: 'lh-comp' }, [
-                h('div', { key: 'fat', className: 'c' }, [
-                  h('span', { key: 'k', className: 'k' }, '体脂率'),
-                  h('span', { key: 'v', className: 'v num' }, `${fmtNum(latest.fatRate)}%`),
-                  h(CompChart, { key: 'g', values: withComp.map((s) => Number(s.fatRate)) }),
-                ]),
-                h('div', { key: 'mus', className: 'c' }, [
-                  h('span', { key: 'k', className: 'k' }, '肌肉率'),
-                  h('span', { key: 'v', className: 'v num' }, `${fmtNum(latest.muscleRate)}%`),
-                  h(CompChart, { key: 'g', values: withComp.map((s) => Number(s.muscleRate)) }),
-                ]),
+            ? h('div', { key: 'comp', className: 'lh-comp', style: { flex: 'none' } }, [
+              h('div', { key: 'fat', className: 'c' }, [
+                h('span', { key: 'k', className: 'k' }, '体脂率'),
+                h('span', { key: 'v', className: 'v num' }, `${fmtNum(latest.fatRate)}%`),
+                h(CompChart, { key: 'g', values: withComp.map((s) => Number(s.fatRate)) }),
+              ]),
+              h('div', { key: 'mus', className: 'c' }, [
+                h('span', { key: 'k', className: 'k' }, '肌肉率'),
+                h('span', { key: 'v', className: 'v num' }, `${fmtNum(latest.muscleRate)}%`),
+                h(CompChart, { key: 'g', values: withComp.map((s) => Number(s.muscleRate)) }),
               ]),
             ])
             : null,
-          h('div', { key: 'tbl', className: 'lh-d-block' }, [
-            h('div', { key: 't', className: 'lh-d-title' }, '测量明细'),
+          h('div', {
+            key: 'tbl',
+            style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', marginTop: 12 },
+          }, [
+            h('div', { key: 't', className: 'lh-d-title', style: { marginBottom: 6, flex: 'none' } }, '测量明细'),
             h('div', { key: 'w', className: 'lh-table-wrap' }, [
-              h('table', { key: 'tb', className: 'lh-table' }, [
-                h('thead', { key: 'h' }, h('tr', null, ['日期', '体重', '体脂', '肌肉', 'BMI']
-                  .map((c) => h('th', { key: c }, c)))),
-                h('tbody', { key: 'b' }, samples.slice(-10).reverse().map((s) => h('tr', { key: `${s.date}` }, [
-                  h('td', { key: 'd' }, fmtMonthDay(s.date)),
-                  h('td', { key: 'w', className: 'w num' }, fmtWeightValue(Number(s.weight_kg))),
-                  h('td', { key: 'f', className: 'num' }, Number.isFinite(s.fatRate) ? `${fmtNum(s.fatRate)}%` : '—'),
-                  h('td', { key: 'm', className: 'num' }, Number.isFinite(s.muscleRate) ? `${fmtNum(s.muscleRate)}%` : '—'),
-                  h('td', { key: 'i', className: 'num' }, Number.isFinite(s.bmi) ? fmtNum(s.bmi) : '—'),
-                ]))),
-              ]),
+              h('div', { key: 'sc', className: 'lh-scroll-y' },
+                h('table', { key: 'tb', className: 'lh-table' }, [
+                  h('thead', { key: 'h' }, h('tr', null, ['日期', '体重', '体脂', '肌肉', 'BMI']
+                    .map((c) => h('th', { key: c }, c)))),
+                  h('tbody', { key: 'b' }, samples.slice(-20).reverse().map((s) => h('tr', { key: `${s.date}` }, [
+                    h('td', { key: 'd' }, fmtMonthDay(s.date)),
+                    h('td', { key: 'w', className: 'w num' }, fmtWeightValue(Number(s.weight_kg))),
+                    h('td', { key: 'f', className: 'num' }, Number.isFinite(s.fatRate) ? `${fmtNum(s.fatRate)}%` : '—'),
+                    h('td', { key: 'm', className: 'num' }, Number.isFinite(s.muscleRate) ? `${fmtNum(s.muscleRate)}%` : '—'),
+                    h('td', { key: 'i', className: 'num' }, Number.isFinite(s.bmi) ? fmtNum(s.bmi) : '—'),
+                  ]))),
+                ])),
               h(BodyGlyph, { key: 'g' }),
             ]),
           ]),
@@ -1829,7 +1868,7 @@ if (!window.__lifehudClientRegistered) {
             h('span', {
               key: 'v',
               style: {
-                fontSize: T.fs.xl, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em',
+                fontSize: 26, fontWeight: 600, lineHeight: 1, letterSpacing: '-0.03em',
                 fontVariantNumeric: 'tabular-nums',
               },
             }, fmtMoney(kpi.todayExpense)),
@@ -1879,36 +1918,47 @@ if (!window.__lifehudClientRegistered) {
         const daily = books.daily ?? [];
         const weekMax = Math.max(1, ...daily.map((d) => Number(d.expense ?? 0)));
         const today = daily.length ? daily[daily.length - 1].date : '';
-        return h('div', null, [
+        return h('div', {
+          key: 'w', style: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 },
+        }, [
           h('div', { key: 'kpi', className: 'lh-kpi' }, [
             h('div', { key: 'e' }, [h('div', { className: 'k' }, '本月支出'), h('div', { className: 'v num' }, fmtMoney(kpi.monthExpense))]),
             h('div', { key: 'i' }, [h('div', { className: 'k' }, '本月收入'), h('div', { className: 'v num' }, fmtMoney(kpi.monthIncome))]),
             h('div', { key: 'b' }, [h('div', { className: 'k' }, '结余'), h('div', { className: 'v num' }, fmtMoney(kpi.balance))]),
           ]),
-          h('div', { key: 'cats', className: 'lh-d-block' }, [
-            h('div', { key: 't', className: 'lh-d-title' }, '本月支出分类'),
-            h('div', { key: 'w', className: 'lh-donut-wrap' }, [
-              h(Donut, { key: 'd', items: cats }),
-              h('div', { key: 'l', className: 'lh-cats' }, cats.map((c, i) => h('div', { key: c.name, className: 'lh-cat' }, [
-                h('i', { key: 's', className: 'sw', style: { background: T.gray[i] ?? T.gray[4] } }),
-                h('span', { key: 'n', className: 'n' }, c.name),
-                h('span', { key: 'p', className: 'p num' }, `${Math.round((c.share ?? 0) * 100)}%`),
-                h('span', { key: 'a', className: 'a num' }, fmtMoney(c.total)),
+          // 左：分类环 + Top5（压紧，名字/占比/金额挨着）；右：近 7 天。
+          // 整页不滚，只有下面的「最近 10 笔」自己滚（用户 2026-12-04 要求）。
+          h('div', { key: 'cols', className: 'lh-cols', style: { marginTop: 14, flex: 'none' } }, [
+            h('div', { key: 'cats', className: 'lh-d-block' }, [
+              h('div', { key: 't', className: 'lh-d-title' }, '本月支出分类'),
+              h('div', { key: 'w', className: 'lh-donut-wrap' }, [
+                h(Donut, { key: 'd', items: cats }),
+                h('div', { key: 'l', className: 'lh-cats' }, cats.map((c, i) => h('div', { key: c.name, className: 'lh-cat' }, [
+                  h('i', { key: 's', className: 'sw', style: { background: T.gray[i] ?? T.gray[4] } }),
+                  h('span', { key: 'n', className: 'n' }, c.name),
+                  h('span', { key: 'p', className: 'p num' }, `${Math.round((c.share ?? 0) * 100)}%`),
+                  h('span', { key: 'a', className: 'a num' }, fmtMoney(c.total)),
+                ]))),
+              ]),
+            ]),
+            h('div', { key: 'week', className: 'lh-d-block' }, [
+              h('div', { key: 't', className: 'lh-d-title' }, '近 7 天'),
+              h('div', { key: 'w', className: 'lh-week' }, daily.map((d) => h('div', {
+                key: d.date, className: `b${d.date === today ? ' today' : ''}`,
+              }, [
+                h('i', { key: 'i', style: { height: `${Number(d.expense ?? 0) === 0 ? 2 : Math.max(6, (Number(d.expense) / weekMax) * 100)}%` } }),
+                h('span', { key: 'd' }, fmtMonthDay(d.date)),
               ]))),
             ]),
           ]),
-          h('div', { key: 'week', className: 'lh-d-block' }, [
-            h('div', { key: 't', className: 'lh-d-title' }, '近 7 天'),
-            h('div', { key: 'w', className: 'lh-week' }, daily.map((d) => h('div', {
-              key: d.date, className: `b${d.date === today ? ' today' : ''}`,
+          h('div', {
+            key: 'recent',
+            style: { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', marginTop: 14 },
+          }, [
+            h('div', { key: 't', className: 'lh-d-title', style: { flex: 'none' } }, '最近 10 笔'),
+            h('div', { key: 'l', className: 'lh-scroll-y' }, (books.recent ?? []).map((r, i) => h('div', {
+              key: `${r.at}-${i}`, className: 'lh-ledger',
             }, [
-              h('i', { key: 'i', style: { height: `${Number(d.expense ?? 0) === 0 ? 2 : Math.max(6, (Number(d.expense) / weekMax) * 100)}%` } }),
-              h('span', { key: 'd' }, fmtMonthDay(d.date)),
-            ]))),
-          ]),
-          h('div', { key: 'recent', className: 'lh-d-block' }, [
-            h('div', { key: 't', className: 'lh-d-title' }, '最近 10 笔'),
-            (books.recent ?? []).map((r, i) => h('div', { key: `${r.at}-${i}`, className: 'lh-ledger' }, [
               h('span', { key: 'n', className: 'n' }, [
                 r.note || r.category || '—',
                 h('span', { key: 'c', className: 'c', style: { marginLeft: 8 } }, r.category ?? ''),
@@ -1920,7 +1970,7 @@ if (!window.__lifehudClientRegistered) {
               }, `${r.type === 'expense' ? '−' : '+'}${fmtMoney(r.amount)}`),
               h('span', { key: 't', className: 'c num', style: { textAlign: 'right' } },
                 String(r.at ?? '').slice(5, 16).replace('T', ' ')),
-            ])),
+            ]))),
           ]),
         ]);
       }
@@ -2485,7 +2535,7 @@ if (!window.__lifehudClientRegistered) {
 
           const weatherCard = h(Card, {
             key: 'weather',
-            span: [2, 1],
+            units: 6,
             style: {
               background: 'linear-gradient(135deg, #0b2545 0%, #123a63 55%, #1d5b8f 100%)',
               color: '#ffffff',
@@ -2494,15 +2544,15 @@ if (!window.__lifehudClientRegistered) {
             titleStyle: { color: '#9ec6ee' },
           }, h('div', { key: 'wcol', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
             weather
-              ? h('div', { key: 'wb', style: { display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'wrap', justifyContent: 'center', flex: '1 1 auto', minHeight: 0 } }, [
+              ? h('div', { key: 'wb', style: { display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'nowrap', justifyContent: 'center', flex: '1 1 auto', minHeight: 0 } }, [
                 // 左：大温度 + 一句话 +（断线时）数据时效；右：连续 8 小时（英雄卡是通栏，横向给足）
                 h('div', { key: 'left', style: { flex: '0 1 auto', minWidth: 0, maxWidth: 280 } }, [
                   h('div', { key: 'row', style: { display: 'flex', alignItems: 'baseline', gap: 10 } }, [
                     h(WeatherIcon, { key: 'i', kind: weather.nowIcon ?? 'cloud', size: 26 }),
-                    h('div', { key: 'n', style: { fontSize: 46, fontWeight: 600, letterSpacing: '-0.04em', lineHeight: 1 } }, `${Math.round(weather.now)}`),
-                    h('div', { key: 'u', style: { fontSize: 16, color: '#c9def5' } }, `℃ ${weather.nowText ?? ''}`),
+                    h('div', { key: 'n', style: { fontSize: 38, fontWeight: 600, letterSpacing: '-0.04em', lineHeight: 1 } }, `${Math.round(weather.now)}`),
+                    h('div', { key: 'u', style: { fontSize: 12.5, color: '#c9def5' } }, `℃ ${weather.nowText ?? ''}`),
                   ]),
-                  h('div', { key: 's', style: { fontSize: 13, color: '#c9def5', marginTop: 6 } }, weather.summary),
+                  h('div', { key: 's', style: { fontSize: 12, color: '#c9def5', marginTop: 4 } }, weather.summary),
                   // 时效提示紧贴温度：贴在卡片右下角离数字太远，等于没写（v1.1.8 用户实测）。
                   // v1.1.10 起只有「数据真的旧了」才出现（≥1 小时），措辞也不再是"取不到"。
                   weatherNote
@@ -2525,9 +2575,9 @@ if (!window.__lifehudClientRegistered) {
               : h('div', { key: 'e', style: { ...S.empty, color: '#c9def5' } }, '天气取不到'),
           ]));
 
-          const tasksCard = tasksOn ? h(Card, {
+            const tasksCard = tasksOn ? h(Card, {
             key: 'tasks',
-            span: [1, 1],
+            units: 4,
             title: '当前时段任务',
             // 右上角「+」：直接记一条到 NowTree 的 Inbox（v1.1.8，唯一的写入路径）。
             action: h('button', {
@@ -2576,7 +2626,7 @@ if (!window.__lifehudClientRegistered) {
           // 专注卡（v1.2 起常开、可点开详情）：
           // 「连续最长」（v1.1.8，原来叫「最长」）= 同一应用连续使用最久的一段；
           // 老口径是「单个窗口事件」，换个视频标题一变就断，于是 27 分钟连续看 B 站只报 10 分钟。
-          const focusCard = h(Card, { key: 'focus', span: [2, 1], title: '专注', onOpen: open('focus') },
+          const focusCard = h(Card, { key: 'focus', units: 4, title: '专注', onOpen: open('focus') },
             focus?.available
               ? h('div', { key: 'body', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } }, [
                 h('div', { key: 'bars', style: { flex: '1 1 auto', minHeight: 0 } },
@@ -2595,19 +2645,19 @@ if (!window.__lifehudClientRegistered) {
               ])
               : h('div', { key: 'e', style: S.empty }, '还没有采集到数据'));
 
-          const heatCard = h(Card, { key: 'heat', span: [1, 2], title: `${nowMonth}月活跃热力` },
+          const heatCard = h(Card, { key: 'heat', units: 4, title: `${nowMonth}月活跃热力` },
             h(MonthHeat, { days: data?.heatmap ?? [] }));
 
-          const sessionsCard = h(Card, { key: 'sessions', span: [1, 1], title: '最近会话' },
+          const sessionsCard = h(Card, { key: 'sessions', units: 4, title: '最近会话' },
             sessions.length === 0
               ? h('div', { key: 'e', style: S.empty }, '还没有会话')
               : h('div', { key: 'l', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } },
                 sessions.slice(0, 5).map((s, index) => h('div', {
                   key: s.id + s.at,
                   style: {
-                    ...S.item, cursor: 'pointer', flex: '1 1 0', minHeight: 30,
+                    ...S.item, cursor: 'pointer', flex: '1 1 0', minHeight: 24,
                     borderTop: index === 0 ? 'none' : `1px solid ${T.line}`,
-                    borderRadius: 0, padding: '6px 0',
+                    borderRadius: 0, padding: '3px 0',
                   },
                   onMouseEnter: (e) => { e.currentTarget.style.opacity = '0.65'; },
                   onMouseLeave: (e) => { e.currentTarget.style.opacity = '1'; },
@@ -2618,13 +2668,13 @@ if (!window.__lifehudClientRegistered) {
                     key: 't',
                     style: {
                       flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap', fontSize: 14,
+                      whiteSpace: 'nowrap', fontSize: 13,
                     },
                   }, s.title),
                   h('span', { key: 'a', style: { ...S.dim, flex: 'none' } }, relTime(s.at)),
                 ]))));
 
-          const countdownCard = h(Card, { key: 'countdown', span: [1, 1], title: '倒计时' },
+          const countdownCard = h(Card, { key: 'countdown', units: 4, title: '倒计时' },
             h(CountdownBody, { initial: data?.countdown ?? null }));
 
           // 体重卡：2 宽，可点开详情（详情走只读出口，不触发云端同步）。
@@ -2632,7 +2682,7 @@ if (!window.__lifehudClientRegistered) {
           const weightCard = weightOn
             ? h(Card, {
               key: 'weight',
-              span: [2, 1],
+              units: 6,
               title: '体重',
               onOpen: open('weight'),
             }, h(WeightBody, { data: weight.data, loading: weight.loading }))
@@ -2643,7 +2693,7 @@ if (!window.__lifehudClientRegistered) {
           const booksCard = booksOn
             ? h(Card, {
               key: 'books',
-              span: [2, 1],
+              units: 4,
               title: '记账',
               onOpen: open('books'),
             }, h(BooksBody, { data: data?.books ?? null }))

@@ -20,6 +20,14 @@ const SCHEMA_COLUMNS = {
   ledgers: ['id', 'name', 'currency', 'month_start_day', 'user_id'],
 };
 
+/**
+ * 账务时间字段是 **UTC**（`YYYY-MM-DD HH:MM:SS.ffffff`，用空格分隔），
+ * 而蜂记账 App 显示的是本机时区。按"本地日历日"分组必须先转一次，
+ * 否则 UTC+8 的 00:00–08:00 会被算进前一天 —— 实测踩到：
+ * 「12-01 00:20 的收入」在库里是 `11-30 16:20`，于是它被算进了 11 月。
+ */
+const LOCAL_DAY = "substr(datetime(happened_at, 'localtime'), 1, 10)";
+
 /** 本地日期键（账务表里的 happened_at 是本地时区的 `YYYY-MM-DD HH:MM:SS` 字符串）。 */
 function dateKey(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -226,7 +234,7 @@ export function readBooks(config = {}, options = {}) {
     // (b) 本期收支
     const sums = db.prepare(`
       SELECT tx_type, SUM(amount) AS s FROM read_tx_projection
-       WHERE ledger_id = ? AND substr(happened_at,1,10) >= ? AND substr(happened_at,1,10) < ?
+       WHERE ledger_id = ? AND ${LOCAL_DAY} >= ? AND ${LOCAL_DAY} < ?
          AND tx_type IN ('income','expense') AND ${stats}
        GROUP BY tx_type`).all(ledgerId, period.start, period.end);
     const sumOf = (type) => {
@@ -239,14 +247,14 @@ export function readBooks(config = {}, options = {}) {
     // (c) 今日支出
     const todayRow = db.prepare(`
       SELECT COALESCE(SUM(amount),0) AS s FROM read_tx_projection
-       WHERE ledger_id = ? AND tx_type = 'expense' AND substr(happened_at,1,10) = ? AND ${stats}`).get(ledgerId, today);
+       WHERE ledger_id = ? AND tx_type = 'expense' AND ${LOCAL_DAY} = ? AND ${stats}`).get(ledgerId, today);
     const todayExpense = Math.round(Number(todayRow?.s ?? 0) * 100) / 100;
 
     // (d) 分类 Top 5（本期）
     const catRows = db.prepare(`
       SELECT category_name, SUM(amount) AS total, COUNT(*) AS n FROM read_tx_projection
        WHERE ledger_id = ? AND tx_type = 'expense'
-         AND substr(happened_at,1,10) >= ? AND substr(happened_at,1,10) < ? AND ${stats}
+         AND ${LOCAL_DAY} >= ? AND ${LOCAL_DAY} < ? AND ${stats}
        GROUP BY category_name ORDER BY total DESC LIMIT 5`).all(ledgerId, period.start, period.end);
     const categories = catRows.map((r) => ({
       name: String(r.category_name ?? '未分类'),
@@ -258,8 +266,8 @@ export function readBooks(config = {}, options = {}) {
     // (e) 近 7 天每日支出（缺的日子在 JS 里补 0）
     const from7 = dateKey(new Date(Date.now() - 6 * 86400000));
     const dayRows = db.prepare(`
-      SELECT substr(happened_at,1,10) AS d, SUM(amount) AS s FROM read_tx_projection
-       WHERE ledger_id = ? AND tx_type = 'expense' AND substr(happened_at,1,10) >= ? AND ${stats}
+      SELECT ${LOCAL_DAY} AS d, SUM(amount) AS s FROM read_tx_projection
+       WHERE ledger_id = ? AND tx_type = 'expense' AND ${LOCAL_DAY} >= ? AND ${stats}
        GROUP BY d`).all(ledgerId, from7);
     const byDate = new Map(dayRows.map((r) => [String(r.d), Math.round(Number(r.s ?? 0) * 100) / 100]));
     const daily = Array.from({ length: 7 }, (_, i) => {
@@ -267,12 +275,13 @@ export function readBooks(config = {}, options = {}) {
       return { date: key, expense: byDate.get(key) ?? 0 };
     });
 
-    // (f) 最近 10 笔
+    // (f) 最近 10 笔（时间统一转成本地时区再给页面）
     const recentRows = db.prepare(`
-      SELECT tx_type, amount, happened_at, note, category_name, account_name, from_account_name, to_account_name
+      SELECT tx_type, amount, datetime(happened_at, 'localtime') AS at_local,
+             note, category_name, account_name, from_account_name, to_account_name
         FROM read_tx_projection WHERE ledger_id = ? ORDER BY happened_at DESC LIMIT 10`).all(ledgerId);
     const recent = recentRows.map((r) => ({
-      at: String(r.happened_at ?? '').replace(' ', 'T'),
+      at: String(r.at_local ?? '').replace(' ', 'T'),
       type: String(r.tx_type ?? ''),
       amount: Math.round(Number(r.amount ?? 0) * 100) / 100,
       note: r.note == null ? '' : String(r.note),
